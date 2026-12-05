@@ -16,4 +16,7 @@ jobs:
     steps:
       - uses: "actions/checkout@v7"
       - name: Hassfest validation
-        uses: "home-assistant/actions/hassfest@master"
+        # Pinned to the commit of tag 2026.11.0: a moving branch lets an
+        # upstream change break this gate without anything in this repository
+        # changing.
+        uses: "home-assistant/actions/hassfest@07f46fd2e19967768b5fd3000f91f857452b767c"

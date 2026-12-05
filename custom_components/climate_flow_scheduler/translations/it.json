@@ -116,5 +116,107 @@
     "invalid_override_step": {
       "message": "Il passo dell’override deve essere un numero finito positivo."
     }
+  },
+  "services": {
+    "save_program": {
+      "name": "Salva programma",
+      "description": "Crea o sostituisce il programma settimanale di un'entità climate.",
+      "fields": {
+        "climate_entity": {
+          "name": "Entità climate",
+          "description": "Entità climate da pianificare."
+        },
+        "enabled": {
+          "name": "Abilitato",
+          "description": "Se il programma salvato è abilitato."
+        },
+        "slots": {
+          "name": "Fasce orarie",
+          "description": "Fasce settimanali. Ogni fascia richiede id, days (1 lunedì, 7 domenica), start ed end (HH:MM) e una sola forma di target: temperature, oppure target_temp_low con target_temp_high per heat_cool."
+        },
+        "away_temperature": {
+          "name": "Temperatura fuori programma",
+          "description": "Target singolo opzionale applicato fuori dalle fasce. Non è utilizzabile quando il programma gira in heat_cool. Ometti o lascia vuoto per mantenere l'ultimo target (nessuna chiamata fuori dalle fasce)."
+        },
+        "hvac_mode": {
+          "name": "Modalità HVAC",
+          "description": "Modalità opzionale che il programma imposta per le fasce a target singolo. Ometti per non toccare la modalità corrente. Una fascia a intervallo passa a heat_cool e poi torna a questa modalità; i programmi misti la richiedono. Un programma heat_cool richiede entrambi i target in ogni fascia."
+        }
+      }
+    },
+    "set_enabled": {
+      "name": "Abilita o disabilita programma",
+      "description": "Abilita o disabilita il programma salvato di un'entità climate.",
+      "fields": {
+        "climate_entity": {
+          "name": "Entità climate",
+          "description": "Entità climate di cui aggiornare il programma."
+        },
+        "enabled": {
+          "name": "Abilitato",
+          "description": "Se il programma è abilitato."
+        }
+      }
+    },
+    "delete_program": {
+      "name": "Elimina programma",
+      "description": "Elimina il programma salvato di un'entità climate.",
+      "fields": {
+        "climate_entity": {
+          "name": "Entità climate",
+          "description": "Entità climate di cui eliminare il programma."
+        }
+      }
+    },
+    "set_manual_override": {
+      "name": "Imposta override manuale temporaneo",
+      "description": "Applica un target validato fino alla scadenza della durata o al confine di fascia successivo.",
+      "fields": {
+        "climate_entity": {
+          "name": "Entità climate",
+          "description": "Entità climate su cui applicare l'override."
+        },
+        "temperature": {
+          "name": "Temperatura target",
+          "description": "Target applicato dall'override; deve rispettare la griglia di temperatura dell'entità climate."
+        },
+        "step": {
+          "name": "Passo della temperatura target",
+          "description": "Passo esplicito opzionale; se assente vale il passo nativo dell'entità climate."
+        },
+        "duration": {
+          "name": "Durata",
+          "description": "Per quanto vale l'override; next_change lo ferma al confine di fascia successivo."
+        }
+      }
+    },
+    "set_pause": {
+      "name": "Sospendi programma (vacanza)",
+      "description": "Mantiene un target per un certo numero di giorni, poi riprende da solo il programma settimanale.",
+      "fields": {
+        "climate_entity": {
+          "name": "Entità climate",
+          "description": "Entità climate di cui sospendere il programma."
+        },
+        "temperature": {
+          "name": "Target della pausa",
+          "description": "Target applicato durante la pausa; deve rispettare la griglia di temperatura dell'entità climate."
+        },
+        "duration": {
+          "name": "Durata della pausa",
+          "description": "Per quanto resta sospesa la pianificazione; riprende da sola alla scadenza."
+        }
+      }
+    },
+    "resume_program": {
+      "name": "Riprendi pianificazione",
+      "description": "Cancella l'override manuale e la pausa vacanza, poi valuta subito il programma.",
+      "fields": {
+        "climate_entity": {
+          "name": "Entità climate",
+          "description": "Entità climate di cui riprendere la pianificazione."
+        }
+      }
+    }
   }
 }

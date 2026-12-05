@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from copy import deepcopy
-from collections.abc import Callable
 import math
 import re
+from collections.abc import Callable
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 _TIME = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -52,13 +52,19 @@ def structured_error(error: Any) -> dict[str, Any]:
 
 
 def availability_action(enabled: bool, has_active_slot: bool, old_state: Any, new_state: Any) -> str | None:
-    """Return pending/retry only for availability transitions during an active slot."""
+    """Return pending/retry only for availability transitions during an active slot.
+
+    An ``old_state`` of ``None`` is the entity's first event: HA never sent an
+    ``unavailable`` transition for it, so an enabled program that can act right
+    now must still retry instead of waiting for a pending marker it will not
+    get.
+    """
     if not enabled or not has_active_slot or new_state is None:
         return None
     unavailable = ("unavailable", "unknown")
     if new_state in unavailable:
         return "pending"
-    if old_state in unavailable:
+    if old_state is None or old_state in unavailable:
         return "retry"
     return None
 
@@ -131,7 +137,12 @@ def _minute(value: str) -> int:
 def _temperature(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ScheduleError("Temperature must be a finite number", "invalid_temperature")
-    result = float(value)
+    try:
+        result = float(value)
+    except OverflowError as err:
+        # A huge int (for example 10**400) is rejected like any other
+        # non-finite temperature instead of surfacing as an OverflowError.
+        raise ScheduleError("Temperature must be a finite number", "invalid_temperature") from err
     if not math.isfinite(result):
         raise ScheduleError("Temperature must be a finite number", "invalid_temperature")
     return result
@@ -152,6 +163,9 @@ def validate_target(target: Any, minimum: Any, maximum: Any, step: Any) -> float
         low, high, increment = float(minimum), float(maximum), float(step)
     except (TypeError, ValueError) as err:
         raise ScheduleError("Climate temperature range or step is unavailable", "climate_range_unavailable") from err
+    except OverflowError as err:
+        # An absurdly large limit or step is present but unusable.
+        raise ScheduleError("Climate temperature range or step is invalid", "climate_range_invalid") from err
     if not all(math.isfinite(item) for item in (low, high, increment)) or increment <= 0 or low >= high:
         raise ScheduleError("Climate temperature range or step is invalid", "climate_range_invalid")
     if value < low or value > high:
@@ -220,7 +234,7 @@ def target_needs_update(current: Any, target: float, step: float) -> bool:
         current_value = float(current)
         target_value = float(target)
         step_value = float(step)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return True
     if not all(math.isfinite(value) for value in (current_value, target_value, step_value)) or step_value <= 0:
         return True
@@ -303,6 +317,29 @@ def validate_program(slots: Any, enabled: Any = False, away_temperature: Any = N
             "heat_cool_dual_required",
         )
     return {"enabled": enabled, "slots": result, "away_temperature": away, "hvac_mode": mode}
+
+
+def canonical_program(program: dict[str, Any]) -> dict[str, Any]:
+    """Order-insensitive canonical form of a validated program.
+
+    Slot list order and the order of weekdays inside a slot carry no meaning,
+    so two saves that differ only by ordering describe the same program. Slot
+    ids are unique, therefore sorting slots by id is a total order.
+    """
+    return {
+        "enabled": program["enabled"],
+        "slots": sorted(
+            (dict(slot, days=sorted(slot["days"])) for slot in program["slots"]),
+            key=lambda slot: slot["id"],
+        ),
+        "away_temperature": program.get("away_temperature"),
+        "hvac_mode": program.get("hvac_mode"),
+    }
+
+
+def programs_equivalent(previous: Any, program: dict[str, Any]) -> bool:
+    """Whether a new save is semantically identical to the stored program."""
+    return isinstance(previous, dict) and canonical_program(previous) == canonical_program(program)
 
 
 def active_slot(slots: list[dict[str, Any]], now: datetime) -> dict[str, Any] | None:
@@ -528,7 +565,7 @@ def _valid_local_boundaries(candidate: datetime) -> list[datetime]:
         valid = []
         for fold in (0, 1):
             occurrence = wall.replace(tzinfo=candidate.tzinfo, fold=fold)
-            round_trip = occurrence.astimezone(timezone.utc).astimezone(candidate.tzinfo)
+            round_trip = occurrence.astimezone(UTC).astimezone(candidate.tzinfo)
             if round_trip.replace(tzinfo=None) == wall:
                 valid.append(occurrence)
         if valid:
@@ -537,7 +574,7 @@ def _valid_local_boundaries(candidate: datetime) -> list[datetime]:
 
 
 def _as_utc(value: datetime) -> datetime:
-    return value.astimezone(timezone.utc) if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def _active_timezone_transitions(slots: list[dict[str, Any]], now: datetime) -> list[datetime]:
@@ -547,28 +584,35 @@ def _active_timezone_transitions(slots: list[dict[str, Any]], now: datetime) -> 
     cursor = _as_utc(now).replace(second=0, microsecond=0)
     end = cursor + timedelta(days=9)
     found: list[datetime] = []
+    # One UTC offset comparison per day, then a binary search (about 17 probes)
+    # only on the days that really change offset: the quarter-hour steps this
+    # replaces spent 432 conversions per call to find at most two transitions.
     while cursor < end:
-        following = min(cursor + timedelta(minutes=30), end)
+        following = min(cursor + timedelta(days=1), end)
         if following.astimezone(tz).utcoffset() != cursor.astimezone(tz).utcoffset():
             # Find the first second with the new UTC offset.
             lo, hi = int(cursor.timestamp()), int(following.timestamp())
             old_offset = cursor.astimezone(tz).utcoffset()
             while hi - lo > 1:
                 mid = (lo + hi) // 2
-                if datetime.fromtimestamp(mid, timezone.utc).astimezone(tz).utcoffset() == old_offset:
+                if datetime.fromtimestamp(mid, UTC).astimezone(tz).utcoffset() == old_offset:
                     lo = mid
                 else:
                     hi = mid
-            transition = datetime.fromtimestamp(hi, timezone.utc).astimezone(tz)
-            before = transition.astimezone(timezone.utc) - timedelta(seconds=1)
-            after = transition.astimezone(timezone.utc) + timedelta(seconds=1)
+            transition = datetime.fromtimestamp(hi, UTC).astimezone(tz)
+            before = transition.astimezone(UTC) - timedelta(seconds=1)
+            after = transition.astimezone(UTC) + timedelta(seconds=1)
             before_slot = active_slot(slots, before.astimezone(tz))
             after_slot = active_slot(slots, after.astimezone(tz))
             before_id = before_slot["id"] if before_slot else None
             after_id = after_slot["id"] if after_slot else None
             if before_id != after_id:
                 found.append(transition)
-        cursor = following
+            # Resume right after the transition so a second change inside the
+            # same day is found by the next iteration instead of being skipped.
+            cursor = datetime.fromtimestamp(hi, UTC)
+        else:
+            cursor = following
     return found
 
 

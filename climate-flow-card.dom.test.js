@@ -33,7 +33,7 @@ const canStubVibrate = (() => {
   } catch { return false; }
 })();
 
-const source = await import('./custom_components/climate_flow_scheduler/www/climate-flow-card.js');
+const source = await import('./frontend/climate-flow-card.js');
 const { ClimateFlowCard, dialArc, dialPoint } = source;
 
 const DIAL_RECT = { left: 0, top: 0, width: 200, height: 200, right: 200, bottom: 200, x: 0, y: 0 };
@@ -94,11 +94,11 @@ const build = ({ entity = climateEntity(), config = {}, programState, extraState
       ...extraStates,
       ...(programState
         ? {
-            'climate_flow_scheduler.programs': {
-              entity_id: 'climate_flow_scheduler.programs',
-              state: 'ready',
+            'sensor.living_room_schedule': {
+              entity_id: 'sensor.living_room_schedule',
+              state: 'active',
               last_updated: '2026-10-26T09:00:00Z',
-              attributes: { scheduler_domain: 'climate_flow_scheduler', programs: { 'climate.living_room': programState } },
+              attributes: { scheduler_domain: 'climate_flow_scheduler', climate_entity: 'climate.living_room', ...programState },
             },
           }
         : {}),
@@ -290,7 +290,7 @@ test('enabled and actively heating states stay distinct in every layout', () => 
 // Circular dial: dragging
 // --------------------------------------------------------------------------
 test('circular dial dragging follows the pointer and commits exactly once', async () => {
-  const { card, calls, dial, bindRect } = build();
+  const { card, calls, dial } = build();
   const svg = dial();
   svg.dispatchEvent(pointer('pointerdown', 100, 100));
   window.dispatchEvent(pointer('pointermove', 101, 101)); // 1.4px: below the 6px threshold
@@ -311,7 +311,7 @@ test('circular dial dragging follows the pointer and commits exactly once', asyn
 });
 
 test('circular dial coalesces a multi-step gesture into one call', async () => {
-  const { card, calls, dial, bindRect } = build();
+  const { card, calls, dial } = build();
   dial().dispatchEvent(pointer('pointerdown', 100, 100));
   for (const [x, y] of [[100, 60], [60, 30], [20, 60]]) window.dispatchEvent(pointer('pointermove', x, y));
   const shown = card.shadowRoot.querySelector('.hero strong').textContent;
@@ -388,7 +388,7 @@ test('circular dial arrow keys step, batch and keep the slider role', async () =
 // Circular dial: states, options and the fixed secondary-line defect
 // --------------------------------------------------------------------------
 test('circular dial with main_temperature current stays informational', () => {
-  const { card, calls, dial, shadow } = build({ config: { main_temperature: 'current' } });
+  const { card, dial, shadow } = build({ config: { main_temperature: 'current' } });
   const svg = dial();
   assert.equal(svg.getAttribute('role'), 'button', 'the dial is a details button, not a slider');
   assert.equal(svg.getAttribute('aria-valuenow'), null, 'no slider values');
@@ -448,7 +448,7 @@ test('circular dial degrades gracefully without a usable target', () => {
 });
 
 test('circular dial honours the motion, surface, accent and control options', () => {
-  const { card, shadow, dial } = build({
+  const { card, shadow } = build({
     config: { animations: false, haptics: false, surface: 'blend', accent_color: '#ff0000', show_step_controls: false, show_mode_buttons: false },
   });
   const card_ = shadow.querySelector('ha-card');
@@ -592,13 +592,17 @@ test('a changed target, a sensor update or an aged timestamp reopens the gate', 
   card.hass = card._hass;
   assert.equal(shadow.querySelector('.hero strong').textContent, '24', 'the new target is on screen');
 
-  // A programs-sensor update repaints while the climate state stands still.
+  // A program-sensor update repaints while the climate state stands still.
+  // The card caches the missed lookup for SCHEDULE_SCAN_TTL_MS so an entity
+  // without a program does not rescan the state machine on every tick: let
+  // that window pass before a newly created program has to be discovered.
+  card._scheduleMissAt = 0;
   const beforeSensor = shadow.querySelector('ha-card');
-  card._hass.states['climate_flow_scheduler.programs'] = {
-    entity_id: 'climate_flow_scheduler.programs',
-    state: 'ready',
+  card._hass.states['sensor.living_room_schedule'] = {
+    entity_id: 'sensor.living_room_schedule',
+    state: 'active',
     last_updated: '2026-10-26T09:01:00Z',
-    attributes: { scheduler_domain: 'climate_flow_scheduler', programs: { 'climate.living_room': program([{ id: 'morning', days: [1], start: '08:00', end: '10:00', temperature: 21 }]) } },
+    attributes: { scheduler_domain: 'climate_flow_scheduler', climate_entity: 'climate.living_room', ...program([{ id: 'morning', days: [1], start: '08:00', end: '10:00', temperature: 21 }]) },
   };
   card.hass = card._hass;
   assert.notEqual(shadow.querySelector('ha-card'), beforeSensor, 'a sensor update repaints');
@@ -647,6 +651,35 @@ test('the render gate reopens on a new config', () => {
   card.hass = { ...card._hass };
   assert.ok(shadow.querySelector('.hero'), 'and the gate re-seals for the following ticks');
   card.disconnectedCallback?.();
+});
+
+test('the schedule editor opens for an entity that has no program yet', () => {
+  // A per-program sensor only exists after the first save, so the editor must
+  // key off the backend's status sensor: requiring this entity's own sensor
+  // would make the first program impossible to create from the card.
+  const status = {
+    entity_id: 'sensor.programs',
+    state: '0',
+    attributes: { scheduler_domain: 'climate_flow_scheduler' },
+  };
+  const { card, shadow } = build({ extraStates: { 'sensor.programs': status } });
+  card._openSchedule();
+  const dialog = editorDialog(shadow);
+  assert.ok(dialog, 'the dialog renders without a program');
+  assert.equal(dialogError(dialog), '', 'the backend is present, so no missing-integration error');
+  const add = [...dialog.querySelectorAll('button')].find((button) => button.textContent === '+ Add slot');
+  assert.ok(add, 'an empty program offers the first slot');
+  add.click();
+  assert.equal(card._scheduleDraft.slots.length, 1, 'the slot is added to the draft');
+  assert.equal(slotFields(dialog).length, 3);
+});
+
+test('the schedule editor still reports a missing backend', () => {
+  const { card, shadow } = build({});
+  card._openSchedule();
+  const dialog = editorDialog(shadow);
+  assert.ok(dialog, 'the dialog renders');
+  assert.match(dialogError(dialog), /not installed/);
 });
 
 test('schedule dialog opens a single slot with one temperature and a range switch', () => {

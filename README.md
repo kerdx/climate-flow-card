@@ -130,17 +130,25 @@ data:
 
 Other services enable/disable or delete a program, set a temporary manual override, pause the schedule for 1–30 days, and resume it. A manual override lasts 30 minutes, 1 hour, 2 hours, or until the next schedule boundary. A vacation pause lasts 1, 3, 7, 14, or 30 days and then resumes the weekly program automatically. **Resume schedule** / `resume_program` clears both an override and a pause immediately. A manual override takes precedence over a pause while active.
 
-Pauses and overrides survive a restart. The card shows them in its schedule dialog, and the diagnostic sensor reports an active pause as `pause` (`target`, `until`).
+Pauses and overrides survive a restart, and the card shows them in its schedule dialog.
 
-Removing the integration's config entry keeps the stored programs, pauses, and overrides, so re-adding the integration restores them. To discard the schedules as well, delete `.storage/climate_flow_scheduler.programs` before re-adding the integration.
+Every saved program is published as its own diagnostic sensor (`sensor.<climate>_schedule`), whose state is what the program is doing right now — `active`, `idle`, or `disabled` — and whose attributes are that program: `slots`, `hvac_mode`, `away_temperature`, `active_slot_id`, `next_change`, `last_error`, `manual_override`, and `pause`. One state per program keeps every entity well below the 16 KB limit Home Assistant applies to state attributes, whatever the size of an installation. `sensor.programs` counts the stored programs and is the marker the card uses to find the backend, so a climate entity without a program can still get one from the card.
+
+**Settings → Devices & services → Climate Flow Scheduler → Download diagnostics** adds the runtime state: pending entities, the last applied slot per entity, the recorded errors, and the live temperature limits of each climate entity.
+
+Removing the integration's config entry deletes the stored programs, pauses, and overrides together with `.storage/climate_flow_scheduler.programs`.
 
 Breaking rename: old integration entries, service calls, and stored schedules are not migrated. Services use the `climate_flow_scheduler` domain: `save_program`, `set_enabled`, `delete_program`, `set_manual_override`, `set_pause`, and `resume_program`.
 
 ## Development
 
-- JavaScript tests: `npm test`
+The card is edited in `frontend/climate-flow-card.js` and served minified from the integration: `npm run build` writes `custom_components/climate_flow_scheduler/www/climate-flow-card.js`, and `npm run build:check` fails when the committed bundle is stale, so a pull request cannot ship the previous card.
+
+- JavaScript tests: `npm test` (reads the source in `frontend/`)
+- JavaScript lint: `npm run lint` (defect rules only, configured in `eslint.config.js`)
+- Build the served card: `npm run build`, or verify it: `npm run build:check`
 - Python tests: `python3 -m unittest discover -s tests_backend`
 - Python lint: `ruff check custom_components tests_backend` (rules configured in `pyproject.toml`)
-- Real Home Assistant compatibility: install `homeassistant==2025.1.0`, then run the Python tests; `tests_backend/test_real_homeassistant.py` exercises the real keyed state tracker instead of the stubs.
+- Real Home Assistant compatibility: install Home Assistant, then run the Python tests; `tests_backend/test_real_homeassistant.py` exercises the real keyed state tracker and the real entity classes instead of the stubs. CI runs this against the minimum supported release (`2025.1.0`) and against the newest one, the second as a non-blocking canary so an upstream change is visible before it reaches a user's log.
 
 See [issues](https://github.com/kerdx/climate-flow-card/issues) for bug reports and feature requests.

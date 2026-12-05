@@ -39,11 +39,33 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Run the test suite
+      # The same gates as the Validate workflow, run again here: a release must
+      # never publish what a pull request would have been asked to fix.
+      - name: Install the toolchain
         run: |
           npm ci
+          python3 -m pip install "ruff==0.17.4"
+
+      - name: Lint JavaScript
+        run: npm run lint
+
+      - name: Lint Python
+        run: ruff check custom_components tests_backend
+
+      - name: Check the served bundle matches the source
+        run: npm run build:check
+
+      - name: Run the test suite
+        run: |
           npm test
           python3 -m unittest discover -s tests_backend
+
+      - name: Verify the served card is committed
+        run: |
+          # git archive only packages tracked files: an untracked bundle would
+          # publish an integration whose static path points at nothing, and
+          # every dashboard would load a 404.
+          git ls-files --error-unmatch custom_components/climate_flow_scheduler/www/climate-flow-card.js
 
       - name: Extract the release notes from the CHANGELOG
         env:
@@ -72,7 +94,7 @@ jobs:
         run: |
           # `git archive` only packages tracked files: no __pycache__, no editor
           # droppings, and the archive root is the integration directory HACS
-          # expects.
+          # expects. The card bundle is committed, so it is already in HEAD.
           git archive --format=zip --prefix=climate_flow_scheduler/ \
             -o "climate-flow-card-${VERSION}.zip" \
             HEAD:custom_components/climate_flow_scheduler

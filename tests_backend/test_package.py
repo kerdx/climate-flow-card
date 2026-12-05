@@ -3,12 +3,11 @@
 import ast
 import importlib.util
 import json
-from collections.abc import Mapping
-from pathlib import Path
 import re
 import types
 import unittest
-
+from collections.abc import Mapping
+from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 
@@ -61,33 +60,100 @@ class PackageTests(unittest.TestCase):
         for duration in ("1d", "3d", "7d", "14d", "30d"):
             self.assertIn(f'"{duration}"', text)
 
-    def test_card_source_has_no_duplicate_copies(self):
-        """Guard against reintroducing a second copy of the card source.
+    @staticmethod
+    def _services_yaml_shape(text):
+        """Top-level services and their field names, without a YAML dependency.
 
-        The installed card ships one file (www/climate-flow-card.js).
-        Development copies drift apart silently, so any duplicate file
-        anywhere in the repository fails packaging.
+        ``services.yaml`` is a two-level map here: a service at column zero,
+        then its name/description and a ``fields:`` block whose keys are
+        indented by four spaces. Parsing exactly that shape keeps this check
+        running in a bare checkout, where PyYAML is not installed.
         """
+        services = {}
+        current = None
+        in_fields = False
+        for line in text.splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line.startswith(" "):
+                current = line.split(":", 1)[0]
+                services[current] = set()
+                in_fields = False
+            elif line.strip() == "fields:":
+                in_fields = True
+            elif in_fields and line.startswith("    ") and not line.startswith("      ") and line.rstrip().endswith(":"):
+                services[current].add(line.strip().rstrip(":"))
+        return services
+
+    def test_services_are_translated_in_every_language(self):
+        """Developer Tools shows the translated fields, not the services.yaml fallback."""
+        services = self._services_yaml_shape(
+            (ROOT / "custom_components/climate_flow_scheduler/services.yaml").read_text(encoding="utf-8")
+        )
+        self.assertTrue(services, "services.yaml must declare the services")
+        for language in ("en", "it"):
+            translations = json.loads(
+                (ROOT / f"custom_components/climate_flow_scheduler/translations/{language}.json").read_text(encoding="utf-8")
+            )
+            translated = translations.get("services", {})
+            self.assertEqual(set(translated), set(services), f"{language} must translate exactly the registered services")
+            for name, fields in services.items():
+                entry = translated[name]
+                self.assertTrue(entry.get("name"), f"{language}.{name} needs a name")
+                self.assertTrue(entry.get("description"), f"{language}.{name} needs a description")
+                self.assertEqual(
+                    set(entry.get("fields", {})),
+                    fields,
+                    f"{language}.{name} must document the same fields as services.yaml",
+                )
+                for field, field_entry in entry["fields"].items():
+                    self.assertTrue(field_entry.get("name"), f"{language}.{name}.{field} needs a name")
+                    self.assertTrue(field_entry.get("description"), f"{language}.{name}.{field} needs a description")
+
+    def test_card_source_and_bundle_are_the_only_copies(self):
+        """One readable source, one generated bundle, nothing else.
+
+        The card is edited in `frontend/` and served from the integration's
+        `www/`: a second readable copy anywhere in the repository drifts apart
+        silently, and a source file served directly would ship unminified.
+        """
+        source = ROOT / "frontend/climate-flow-card.js"
         served = ROOT / "custom_components/climate_flow_scheduler/www/climate-flow-card.js"
-        self.assertTrue(served.is_file())
+        self.assertTrue(source.is_file(), "the card source lives in frontend/")
+        self.assertTrue(served.is_file(), "the integration serves a built bundle")
         copies = sorted(
             path for path in ROOT.rglob("climate-flow-card.js")
             if ".git" not in path.parts and "__pycache__" not in path.parts
         )
-        self.assertEqual([served.relative_to(ROOT)], [path.relative_to(ROOT) for path in copies])
+        self.assertEqual(
+            sorted([source.relative_to(ROOT), served.relative_to(ROOT)]),
+            [path.relative_to(ROOT) for path in copies],
+        )
+        source_bytes = sum(path.stat().st_size for path in (ROOT / "frontend").rglob("*.js"))
+        self.assertLess(
+            served.stat().st_size,
+            source_bytes,
+            "the served file is the minified build of the whole frontend tree",
+        )
 
-    def test_card_tests_import_the_shipped_source(self):
-        """The JavaScript tests must read the shipped card, not a stray copy."""
-        test_source = (ROOT / "climate-flow-card.test.js").read_text(encoding="utf-8").replace("\\", "/")
-        served_relation = "custom_components/climate_flow_scheduler/www/climate-flow-card.js"
-        self.assertIn(served_relation, test_source)
-        self.assertNotIn("'./climate-flow-card.js'", test_source)
-        self.assertNotIn('"./climate-flow-card.js"', test_source)
+    def test_card_tests_import_the_readable_source(self):
+        """The JavaScript tests read the source the bundle is built from."""
+        source_relation = "frontend/climate-flow-card.js"
+        bundle_relation = "custom_components/climate_flow_scheduler/www/climate-flow-card.js"
+        card_tests = sorted(ROOT.glob("*.test.js"))
+        self.assertTrue(card_tests, "the JavaScript test files live in the repository root")
+        for path in card_tests:
+            name = path.name
+            test_source = path.read_text(encoding="utf-8").replace("\\", "/")
+            self.assertIn(source_relation, test_source, f"{name} must import the card source")
+            self.assertNotIn(bundle_relation, test_source, f"{name} must not import the generated bundle")
 
     def test_config_and_storage_versions_have_migration_support(self):
         const = (ROOT / "custom_components/climate_flow_scheduler/const.py").read_text(encoding="utf-8")
         flow = (ROOT / "custom_components/climate_flow_scheduler/config_flow.py").read_text(encoding="utf-8")
         integration = (ROOT / "custom_components/climate_flow_scheduler/__init__.py").read_text(encoding="utf-8")
+        runtime = (ROOT / "custom_components/climate_flow_scheduler/scheduler.py").read_text(encoding="utf-8")
+        services = (ROOT / "custom_components/climate_flow_scheduler/services.py").read_text(encoding="utf-8")
         schedule = (ROOT / "custom_components/climate_flow_scheduler/schedule.py").read_text(encoding="utf-8")
         self.assertIn("STORE_VERSION = 1", const)
         self.assertIn("STORAGE_VERSION = 3", const)
@@ -102,13 +168,27 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("title=", integration)
         # Stored payloads must migrate or fail loudly, never silently vanish.
         self.assertIn("def migrate_storage_data", schedule)
-        self.assertIn("migrate_storage_data(stored, stored_version, STORAGE_VERSION)", integration)
+        self.assertIn("migrate_storage_data(stored, stored_version, STORAGE_VERSION)", runtime)
         # Every previous version needs a registered step up to the current one.
         self.assertIn("DATA_MIGRATIONS[1] = _migrate_v1_to_v2", schedule)
         self.assertIn("DATA_MIGRATIONS[2] = _migrate_v2_to_v3", schedule)
         # The vacation pause is persisted next to the overrides.
-        self.assertIn('"pauses": self.pauses', integration)
-        self.assertIn('"set_pause"', integration)
+        self.assertIn('"pauses": self.pauses', runtime)
+        self.assertIn('"set_pause"', services)
+
+    def test_the_stub_harness_marks_the_modules_it_creates(self):
+        """Stubs must announce themselves, so test order cannot fake Home Assistant.
+
+        The stubs answer every import under the real package name; the
+        real-Home-Assistant suite would then run against them whenever another
+        module imported the harness first.
+        """
+        from ha_test_support import _ensure_module
+
+        module = _ensure_module("climate_flow_scheduler_test_stub")
+        self.assertTrue(getattr(module, "__climate_flow_stub__", False))
+        real_suite = (ROOT / "tests_backend/test_real_homeassistant.py").read_text(encoding="utf-8")
+        self.assertIn("__climate_flow_stub__", real_suite, "the real-HA suite must check the marker")
 
     def test_manifest_version_matches_changelog(self):
         """The manifest version must match the newest CHANGELOG section."""
@@ -162,10 +242,10 @@ class PackageTests(unittest.TestCase):
 
     def test_service_errors_carry_translation_metadata(self):
         """Raised validation errors keep English fallback plus translation keys."""
-        integration = (ROOT / "custom_components/climate_flow_scheduler/__init__.py").read_text(encoding="utf-8")
-        self.assertIn("self.translation_domain = DOMAIN", integration)
-        self.assertIn("self.translation_key = self.code", integration)
-        self.assertIn("self.translation_placeholders", integration)
+        runtime = (ROOT / "custom_components/climate_flow_scheduler/scheduler.py").read_text(encoding="utf-8")
+        self.assertIn("self.translation_domain = DOMAIN", runtime)
+        self.assertIn("self.translation_key = self.code", runtime)
+        self.assertIn("self.translation_placeholders", runtime)
 
     def test_frontend_is_registered_as_an_integration_resource(self):
         with (ROOT / "custom_components/climate_flow_scheduler/manifest.json").open(encoding="utf-8") as file:

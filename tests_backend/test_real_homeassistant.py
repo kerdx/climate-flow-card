@@ -18,10 +18,17 @@ try:
 except ImportError:  # pragma: no cover - a bare checkout skips this module
     homeassistant = None
 else:
-    # Only the absence of Home Assistant skips this module: if it is installed
-    # but a module moved, the import error must fail loudly.
-    from homeassistant.core import State
-    from homeassistant.exceptions import HomeAssistantError
+    # Another test module may have installed the duck-typed stubs under the
+    # real package name, and `import homeassistant` then succeeds: the marker
+    # is what distinguishes them, so the test order does not decide whether
+    # this suite runs.
+    if getattr(homeassistant, "__climate_flow_stub__", False):
+        homeassistant = None
+    else:
+        # Only the absence of Home Assistant skips this module: if it is
+        # installed but a module moved, the import error must fail loudly.
+        from homeassistant.core import State
+        from homeassistant.exceptions import HomeAssistantError
 
 
 ROOT = Path(__file__).parents[1]
@@ -66,9 +73,10 @@ class RealHomeAssistantTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.integration = _load_integration()
+        cls.runtime = sys.modules[f"{MODULE_NAME}.scheduler"]
 
     def test_integration_uses_the_real_home_assistant_error(self) -> None:
-        self.assertIs(self.integration.HomeAssistantError, HomeAssistantError)
+        self.assertTrue(issubclass(self.integration.ScheduleValidationError, HomeAssistantError))
         error = self.integration.ScheduleValidationError("bad target", code="invalid_target")
         self.assertIsInstance(error, HomeAssistantError)
         self.assertEqual(error.translation_domain, "climate_flow_scheduler")
@@ -80,13 +88,13 @@ class RealHomeAssistantTests(unittest.TestCase):
             "heat",
             {"min_temp": 7, "max_temp": 30},
         )
-        self.assertEqual(self.integration._step(without_step), 0.5)
+        self.assertEqual(self.runtime._step(without_step), 0.5)
         explicit_step = State(
             "climate.living_room",
             "heat",
             {"min_temp": 7, "max_temp": 30, "target_temp_step": 1},
         )
-        self.assertEqual(self.integration._step(explicit_step), 1.0)
+        self.assertEqual(self.runtime._step(explicit_step), 1.0)
 
     def test_real_tracker_is_scoped_to_programmed_entities(self) -> None:
         hass = _FakeHass()
@@ -95,7 +103,7 @@ class RealHomeAssistantTests(unittest.TestCase):
             "climate.living_room": {"slots": []},
             "climate.bedroom": {"slots": []},
         }
-        scheduler._refresh_state_tracking()
+        scheduler.refresh_state_tracking()
 
         self.assertEqual(len(hass.bus.listeners), 1, "one global bus listener is shared")
         _, _, event_filter = hass.bus.listeners[0]
@@ -112,13 +120,13 @@ class RealHomeAssistantTests(unittest.TestCase):
 
         # Deleting a program drops its entity from the real tracker.
         scheduler.programs = {"climate.living_room": {"slots": []}}
-        scheduler._refresh_state_tracking()
+        scheduler.refresh_state_tracking()
         tracker_data = next(iter(hass.data.values()))
         self.assertEqual(set(tracker_data.callbacks), {"climate.living_room"})
 
         # With no programs left the tracker removes its bus listener.
         scheduler.programs = {}
-        scheduler._refresh_state_tracking()
+        scheduler.refresh_state_tracking()
         self.assertEqual(hass.data, {})
 
 

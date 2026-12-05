@@ -15,7 +15,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
@@ -25,7 +25,7 @@ MODULE_NAME = "climate_flow_scheduler_under_test"
 # The evaluation loop reads "now" through ``homeassistant.util.dt``. Tests move
 # the clock by writing here; the attribute is patched on whatever module the
 # integration actually imported, so this works with the stub and with HA.
-CLOCK = {"now": datetime(2026, 1, 5, 9, 30, tzinfo=timezone.utc)}  # Monday, 09:30 UTC
+CLOCK = {"now": datetime(2026, 1, 5, 9, 30, tzinfo=UTC)}  # Monday, 09:30 UTC
 
 
 def _missing(name: str) -> bool:
@@ -56,6 +56,10 @@ def _ensure_module(name: str, **attrs: object) -> types.ModuleType:
         if dotted in sys.modules:
             continue
         module = types.ModuleType(dotted)
+        # A stub answers every import, which is indistinguishable from the real
+        # package unless it says so: the real-Home-Assistant suite checks this
+        # marker instead of trusting `import homeassistant`.
+        module.__climate_flow_stub__ = True  # type: ignore[attr-defined]
         # A package: relative and dotted imports resolve through __path__.
         module.__path__ = []  # type: ignore[attr-defined]
         sys.modules[dotted] = module
@@ -85,6 +89,23 @@ def _install_stubs() -> None:
     _ensure_module("homeassistant")
     _ensure_module("homeassistant.components")
     _ensure_module("homeassistant.components.frontend", add_extra_js_url=lambda *a, **k: None)
+
+    class _SensorEntity:
+        """Minimal stand-in: mirrors the base-class calls the platform makes.
+
+        The signature of ``async_remove`` is part of the contract the platform
+        relies on (``force_remove`` frees the entity instead of leaving it
+        restored), so the stub accepts it too.
+        """
+
+        async def async_remove(self, *, force_remove: bool = False) -> None:
+            return None
+
+        def async_write_ha_state(self) -> None:
+            return None
+
+    _ensure_module("homeassistant.components.sensor", SensorEntity=_SensorEntity)
+    _ensure_module("homeassistant.helpers.entity", EntityCategory=type("EntityCategory", (), {"DIAGNOSTIC": "diagnostic"}))
     _ensure_module("homeassistant.components.http", StaticPathConfig=type("StaticPathConfig", (), {"__init__": lambda self, *a, **k: None}))
     _ensure_module("homeassistant.config_entries", ConfigEntry=type("ConfigEntry", (), {}))
     _ensure_module(
@@ -135,12 +156,32 @@ def integration_module() -> types.ModuleType:
         module = importlib.util.module_from_spec(spec)
         sys.modules[MODULE_NAME] = module
         spec.loader.exec_module(module)
-    # Every test asserts against a deterministic clock instead of wall time.
-    module.dt_util.now = lambda: CLOCK["now"]
+    _patch_runtime()
+    return module
+
+
+def _patch_runtime() -> None:
+    """Freeze the clock and disable the state tracker for the runtime module.
+
+    ``dt_util`` is patched on the ``homeassistant.util.dt`` module itself, so
+    every importer of it reads the clock the tests move in :data:`CLOCK`.
+    """
+    dt_module().now = lambda: CLOCK["now"]
     # The fake hass has no event bus. State tracking is covered by the real
     # Home Assistant CI job; the scheduler's routing logic is tested directly.
-    module.async_track_state_change_event = lambda *args, **kwargs: (lambda: None)
-    return module
+    integration_submodule("scheduler").async_track_state_change_event = lambda *args, **kwargs: (lambda: None)
+
+
+def integration_submodule(name: str) -> types.ModuleType:
+    """Import one module of the integration package (schedule, scheduler, ...)."""
+    integration_module()
+    return importlib.import_module(f"{MODULE_NAME}.{name}")
+
+
+def dt_module() -> types.ModuleType:
+    """The ``homeassistant.util.dt`` module the runtime reads "now" from."""
+    integration_module()
+    return importlib.import_module("homeassistant.util.dt")
 
 
 class FakeState:

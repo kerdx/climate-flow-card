@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.10.0
+
+- Publish one diagnostic sensor per saved program (`sensor.<climate>_schedule`, state `active`, `idle` or `disabled`) instead of putting every program in one state attribute. A single state is what Home Assistant silently drops above 16 KB, and four maximum-size programs already reached 16.1 KB. `sensor.programs` becomes the number of stored programs and stays the marker the card uses to find the backend; templates that read `state_attr('sensor.programs', 'programs')` must read the entity's own sensor instead.
+- Add the diagnostics download: stored programs, overrides, pauses, recorded errors, pending entities, the last applied slot, and the live temperature limits of each climate entity.
+- Delete the stored programs when the config entry is removed, instead of resurrecting the previous schedule on reinstall.
+- Accept a climate entity whose state first appears during an active slot: the target is applied immediately instead of waiting for the next minute tick.
+- Keep a manual override and a vacation pause when a save only reorders slots or weekdays, instead of treating a reordered program as a replacement.
+- Report an absurdly large temperature limit or step as an invalid range instead of letting `OverflowError` escape the validators.
+- Translate the six service names, descriptions and fields in English and Italian, so Developer Tools no longer falls back to `services.yaml`.
+- Speed up the schedule display: the DST transition scan ran 432 offset probes per program on every repaint, and now takes 0.023 ms instead of 1.14 ms.
+- Stop rescanning the whole state machine on every tick for a card whose entity has no program yet: a failed lookup is cached for two seconds, so a program created elsewhere still appears on the card by itself.
+- Serve the card minified from a readable source in `frontend/`: 235 KB became 163 KB, and `npm run build:check` fails when the committed bundle is stale.
+- Split the integration into `scheduler.py`, `services.py`, `sensor.py` and `diagnostics.py`, lint the card and its tests with eslint, extend the ruff rule set, pin the hassfest and HACS actions to commits, and run the release only after the same gates as a pull request.
+- Run the backend suite against the newest Home Assistant as a non-blocking canary next to the minimum supported release.
+
 ## v1.9.3
 
 - Accept climate entities that do not expose `target_temp_step`: targets are validated on the same 0.5° fallback grid the card uses instead of rejecting every program.

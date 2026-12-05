@@ -21,8 +21,14 @@ jobs:
           node-version: 22
       - name: Install test dependencies
         run: npm ci
+      - name: Lint the card, the tests and the build script
+        run: npm run lint
       - name: Run card tests
         run: npm test
+      # The served card is generated: a pull request that edits the source
+      # without rebuilding would ship the previous card until someone noticed.
+      - name: Check the served bundle matches the source
+        run: npm run build:check
 
   backend-tests:
     runs-on: ubuntu-24.04
@@ -38,6 +44,16 @@ jobs:
 
   backend-tests-real-homeassistant:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The floor the integration supports, plus a canary on the newest
+        # release: a Home Assistant change shows up here before it reaches a
+        # user's log.
+        homeassistant: ["2025.1.0", "latest"]
+    # A brand-new release must be visible without blocking every pull request
+    # on an upstream change.
+    continue-on-error: ${{ matrix.homeassistant == 'latest' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -45,8 +61,13 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - name: Install Home Assistant
-        run: python3 -m pip install "homeassistant==2025.1.0"
+      - name: Install Home Assistant ${{ matrix.homeassistant }}
+        run: |
+          if [ "${{ matrix.homeassistant }}" = "latest" ]; then
+            python3 -m pip install homeassistant
+          else
+            python3 -m pip install "homeassistant==${{ matrix.homeassistant }}"
+          fi
       - name: Run backend tests against real Home Assistant
         run: python3 -m unittest discover -s tests_backend -v
 
@@ -65,9 +86,13 @@ jobs:
         run: ruff check custom_components tests_backend
 
   validate-hacs:
-    runs-on: "ubuntu-24.04"
+    runs-on: ubuntu-24.04
     steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
       - name: HACS validation
-        uses: "hacs/action@main"
+        # Pinned to the commit of tag 22.5.0: a moving branch lets an upstream
+        # change break this gate without anything in this repository changing.
+        uses: hacs/action@d556e736723344f83838d08488c983a15381059a
         with:
           category: "integration"
