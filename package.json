@@ -5,7 +5,8 @@
     "build:check": "node scripts/build-card.mjs --check",
     "lint": "eslint .",
     "test": "node --test",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude='frontend/lib/strings.js' --test-coverage-lines=93 --test-coverage-branches=82 --test-coverage-functions=85"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

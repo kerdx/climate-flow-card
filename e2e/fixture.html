@@ -105,7 +105,7 @@ window.fakeHass = (options = {}) => ({
   states: {
     [CLIMATE]: {
       entity_id: CLIMATE,
-      state: options.hvacMode ?? 'heat',
+      state: options.unavailable ? 'unavailable' : (options.state ?? 'heat'),
       attributes: {
         friendly_name: 'Living room',
         icon: 'mdi:thermostat',
@@ -119,6 +119,8 @@ window.fakeHass = (options = {}) => ({
         hvac_action: options.hvacMode === 'off' ? 'off' : 'heating',
         hvac_modes: ['off', 'heat', 'cool', 'auto', 'dry', 'fan_only', 'heat_cool'],
         preset_modes: [],
+        ...(options.fanModes ? { fan_modes: ['auto', 'low', 'medium', 'high'], fan_mode: 'low' } : {}),
+        ...(options.fanModes ? { swing_modes: ['off', 'vertical', 'horizontal'], swing_mode: 'vertical' } : {}),
       },
       last_changed: iso(-3600e3),
       last_updated: iso(-60e3),
@@ -155,6 +157,15 @@ window.mountCard = (config, options = {}) => {
   card.hass = window.fakeHass(options);
   document.body.append(card);
   return card;
+};
+
+window.mountEditor = (config, options = {}) => {
+  for (const stale of document.querySelectorAll('climate-flow-card-editor')) stale.remove();
+  const editor = document.createElement('climate-flow-card-editor');
+  editor.setConfig({ type: 'custom:climate-flow-card', entity: CLIMATE, ...config });
+  editor.hass = window.fakeHass(options);
+  document.body.append(editor);
+  return editor;
 };
 
 await import('/custom_components/climate_flow_scheduler/www/climate-flow-card.js');

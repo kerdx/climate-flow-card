@@ -25,6 +25,8 @@
 - Expose the thermostat's fan mode and swing mode in the Device settings panel, so a heat pump can be tuned without leaving the card. The panel appears for a thermostat that has them even with no auxiliary entity configured.
 - Judge the muted text by the surface it sits on: the theme's secondary colour is 3.8:1 on the secondary background the card uses for chips and captions, and 4.5:1 on the tinted card of the hover state. Both now clear 4.5:1, and the config editor publishes the accent (and the ink for it) itself, so its pressed segments no longer fall back to white on the theme blue.
 - Return the focus to the calendar button when the schedule editor closes: after an Escape the focus used to land on the body, and the next Tab restarted from the top of the dashboard.
+- Gate the card tests on coverage (93% lines, 82% branches, 85% functions), leaving out the translation tables, which are data with their own structural test.
+- Extend the browser checks to the off, heat_cool and unavailable states, to 320 and 260 px, to reduced motion, and to the schedule editor, the device settings panel and the config editor: every one of them is audited where it is reachable.
 
 ## v1.9.3
 

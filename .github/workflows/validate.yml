@@ -24,7 +24,9 @@ jobs:
       - name: Lint the card, the tests and the build script
         run: npm run lint
       - name: Run card tests
-        run: npm test
+        # The coverage report doubles as the gate: the floors in the script keep
+        # a new branch of code from shipping without a test.
+        run: npm run test:coverage
       # The served card is generated: a pull request that edits the source
       # without rebuilding would ship the previous card until someone noticed.
       - name: Check the served bundle matches the source

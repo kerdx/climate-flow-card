@@ -149,10 +149,11 @@ Breaking rename: old integration entries, service calls, and stored schedules ar
 
 The card is edited in `frontend/climate-flow-card.js` and served minified from the integration: `npm run build` writes `custom_components/climate_flow_scheduler/www/climate-flow-card.js`, and `npm run build:check` fails when the committed bundle is stale, so a pull request cannot ship the previous card.
 
-- JavaScript tests: `npm test` (reads the source in `frontend/`)
+- JavaScript tests: `npm test` (reads the source in `frontend/`), or `npm run test:coverage` for the report the CI job reads: it fails under 93% lines, 82% branches or 85% functions, and leaves out `frontend/lib/strings.js`, whose tables are data with their own structural test
 - JavaScript lint: `npm run lint` (defect rules only, configured in `eslint.config.js`)
 - Build the served card: `npm run build`, or verify it: `npm run build:check`
 - Python tests: `python3 -m unittest discover -s tests_backend`
+- Browser checks: `npm run test:e2e` (Playwright + axe). They load the served bundle from `e2e/fixture.html`, which stands in for the Home Assistant theme variables and custom elements, and check the three layouts at 360 and 900 px plus 320 and 260 px: nothing overflows, every control is at least 24×24 px, and the accessibility audit reports no WCAG 2.1/2.2 A or AA violation in the light and the dark theme, on every state (heat, off, heat_cool, unavailable) and with the schedule editor, the device settings panel and the config editor open. The schedule editor is also walked with the keyboard: it opens with Enter, keeps the focus inside, closes with Escape and hands the focus back to the calendar button. Screenshots are attached to the report. Pixel baselines are not used: font stacks differ between machines, and a failed comparison would report the font, not the card. The first run needs the browser: `npx playwright install --with-deps chromium`.
 - Python lint: `ruff check custom_components tests_backend` (rules configured in `pyproject.toml`)
 - Real Home Assistant compatibility: install Home Assistant, then run the Python tests; `tests_backend/test_real_homeassistant.py` exercises the real keyed state tracker and the real entity classes instead of the stubs. CI runs this against the minimum supported release (`2025.1.0`) and against the newest one, the second as a non-blocking canary so an upstream change is visible before it reaches a user's log.
 

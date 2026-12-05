@@ -137,6 +137,70 @@ test.describe('dark theme', () => {
   }
 });
 
+test.describe('other states at a phone width', () => {
+  test.use({ viewport: { width: 360, height: 800 } });
+
+  const STATES = [
+    { name: 'off', mount: { state: 'off' }, expected: 'Off' },
+    { name: 'heat_cool', mount: { state: 'heat_cool' }, expected: 'Heat / cool' },
+    { name: 'unavailable', mount: { unavailable: true }, expected: 'Unavailable' },
+    { name: 'heat in German', mount: { state: 'heat', language: 'de' }, expected: 'Heizt' },
+  ];
+
+  for (const layout of LAYOUTS) {
+    for (const state of STATES) {
+      test(`${layout.name} renders ${state.name} without overflowing`, async ({ page }) => {
+        await mount(page, { layout: layout.name }, state.mount);
+        const snapshot = await inspect(page);
+        expect(snapshot.leaves.join(' | ')).toContain(state.expected);
+        expect(snapshot.pageOverflow).toBeLessThanOrEqual(0);
+        expect(snapshot.cardOverflow).toBeLessThanOrEqual(0);
+        expect(snapshot.controls.filter((control) => control.small)).toEqual([]);
+      });
+    }
+  }
+
+  test('the German card is translated, not copied', async ({ page }) => {
+    await mount(page, { layout: 'compact' }, { language: 'de' });
+    const text = (await inspect(page)).leaves.join(' | ');
+    expect(text).toContain('Heizt');
+    expect(text).not.toContain('Heating');
+  });
+});
+
+test.describe('narrower than a phone', () => {
+  for (const width of [320, 260]) {
+    test(`pill at ${width}px keeps every control reachable`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mount(page, { layout: 'pill' });
+      const snapshot = await inspect(page);
+      expect(snapshot.pageOverflow, `no horizontal scroll at ${width}px`).toBeLessThanOrEqual(0);
+      expect(snapshot.cardOverflow, `the card matches its box at ${width}px`).toBeLessThanOrEqual(0);
+      expect(snapshot.controls.length).toBeGreaterThan(2);
+    });
+  }
+});
+
+test.describe('reduced motion', () => {
+  test.use({ viewport: { width: 900, height: 900 } });
+
+  test('the card stops animating when the preference asks for it', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mount(page, { layout: 'pill' });
+    const durations = await page.evaluate(() => {
+      const root = document.querySelector('climate-flow-card').shadowRoot;
+      const pick = (selector) => getComputedStyle(root.querySelector(selector));
+      return {
+        card: pick('ha-card').transitionDuration,
+        schedule: pick('.schedule').transitionDuration,
+      };
+    });
+    for (const [name, value] of Object.entries(durations)) {
+      expect(value, `${name} stops transitioning`).toMatch(/^0s(, 0s)*$/);
+    }
+  });
+});
+
 test.describe('readable text on the accent', () => {
   test.use({ viewport: { width: 900, height: 900 } });
 
