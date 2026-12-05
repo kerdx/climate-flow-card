@@ -80,6 +80,8 @@ export const STRINGS = {
     mixedHeatCoolRequired: 'The climate entity must support heat_cool to use range slots in a mixed program.',
     awayHeatCool: 'An outside-schedule temperature is a single target and cannot be used with heat_cool.',
     addSlot: '+ Add slot',
+    tooManySlots: 'A program may contain at most 50 slots.',
+    slotsOverlap: (a, b) => `Slots "${a}" and "${b}" overlap.`,
     deleteProgram: 'Delete program',
     saveProgram: 'Save program',
     // Full day names feed the accessible labels; the visible pill text comes
@@ -259,6 +261,8 @@ export const STRINGS = {
     mixedHeatCoolRequired: 'L’entità climate deve supportare heat_cool per usare fasce a intervallo in un programma misto.',
     awayHeatCool: 'La temperatura fuori orario è un target singolo e non può essere usata con heat_cool.',
     addSlot: '+ Aggiungi fascia',
+    tooManySlots: 'Un programma può contenere al massimo 50 fasce.',
+    slotsOverlap: (a, b) => `Le fasce "${a}" e "${b}" si sovrappongono.`,
     deleteProgram: 'Elimina programma',
     saveProgram: 'Salva programma',
     // I nomi completi alimentano gli aria-label; il testo visivo del pill

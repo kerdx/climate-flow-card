@@ -12,16 +12,17 @@ import {
 import {
   numeric, effectiveStep, scheduleDraft, seedRange, draftSlotPayload, validateScheduleDraft, targetModel,
   clampTarget, temperaturePayload, hvacToggleMode, valid, normalizeLayout, CARD_SURFACES, normalizeAccentColor,
-  normalizeSurface, CARD_ACTIONS, normalizeCardAction, modeAccentColor, mainTemperatureKind, heroTemperaturePlan,
-  HAPTIC_STYLES, normalizeHapticStyle, fireHaptic, normalizeAnimationDuration, COMMIT_DEBOUNCE_MS, COMMIT_RETRY_MS,
-  COMMIT_RETRIES, DRAG_THRESHOLD_PX, dragStepValue, DIAL_DRAG_THRESHOLD_PX, dialFraction, dialPoint,
-  dialValueFromPointer, dialBoundValue, dialArc, isClimateActive, isClimateHeating, isScheduleEnabled,
-  awayTemperaturePayload, climateStatusKey, pickEntityTimestamp, formatNumber, formatRelativeTime,
-  relativeRefreshDelay, pillStatusParts, currentTemperatureDisplay, modes, manualOverrideServicePayload,
-  overrideDurationChoices, formatOverrideExpiry, overrideFocusSelector, pauseServicePayload, pauseDurationChoices,
-  activePause, schedulableModes, defaultCardConfig, getEntitySuggestion, AUXILIARY_ENTITY_DOMAINS,
-  entityMatchesDomains, hasConfiguredAuxiliaryEntities, cardDefault, stripCardDefaults, configSchema,
-  sameCardConfig,
+  normalizeSurface, CARD_ACTIONS, normalizeCardAction, modeAccentColor, mainTemperatureKind,
+  heroTemperaturePlan, HAPTIC_STYLES, normalizeHapticStyle, fireHaptic, normalizeAnimationDuration,
+  COMMIT_DEBOUNCE_MS, COMMIT_RETRY_MS, COMMIT_RETRIES, DRAG_THRESHOLD_PX, dragStepValue,
+  DIAL_DRAG_THRESHOLD_PX, dialFraction, dialPoint, dialValueFromPointer, dialBoundValue, dialArc,
+  isClimateActive, isClimateHeating, isScheduleEnabled, awayTemperaturePayload, climateStatusKey,
+  pickEntityTimestamp, formatNumber, formatRelativeTime, relativeRefreshDelay, pillStatusParts,
+  currentTemperatureDisplay, modes, manualOverrideServicePayload, overrideDurationChoices,
+  formatOverrideExpiry, overrideFocusSelector, pauseServicePayload, pauseDurationChoices, activePause,
+  schedulableModes, defaultCardConfig, getEntitySuggestion, AUXILIARY_ENTITY_DOMAINS, entityMatchesDomains,
+  hasConfiguredAuxiliaryEntities, cardDefault, stripCardDefaults, configSchema, sameCardConfig,
+  MAX_PROGRAM_SLOTS,
 } from './lib/model.js';
 import {
   paintSliderFill, BUTTON_FEEDBACK_CSS, HEATING_INDICATOR_CSS, EDITOR_CSS,
@@ -44,7 +45,7 @@ export {
   normalizeCardAction, normalizeHapticStyle, normalizeLayout, normalizeSurface, numeric, overrideDurationChoices,
   overrideFocusSelector, pauseDurationChoices, pauseServicePayload, pickEntityTimestamp, pillStatusParts,
   relativeRefreshDelay, sameCardConfig, schedulableModes, scheduleDraft, seedRange, stripCardDefaults, targetModel,
-  temperaturePayload, validateScheduleDraft, vibrateSupported,
+  temperaturePayload, validateScheduleDraft, vibrateSupported, MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots,
 } from './lib/model.js';
 
 export {
@@ -1575,7 +1576,10 @@ export class ClimateFlowCard extends HTMLElementBase {
       // A range toggle only makes sense where heat_cool exists; an already
       // dual slot keeps it so the user can always go back to one temperature.
       const rangeCapable = schedulableModes(entity).includes('heat_cool');
-      const renderSlots = () => { slots.replaceChildren(); this._scheduleDraft.slots.forEach((slot, index) => {
+      // The add button lives outside the slot list, so its cap state is
+      // refreshed whenever the list is rebuilt.
+      let addSlotButton = null;
+      const renderSlots = () => { slots.replaceChildren(); if (addSlotButton) addSlotButton.disabled = this._scheduleDraft.slots.length >= MAX_PROGRAM_SLOTS; this._scheduleDraft.slots.forEach((slot, index) => {
         const box = document.createElement('section'); box.className = 'slot';
         const slotHead = document.createElement('div'); slotHead.className = 'slot-head';
         const title = document.createElement('h3'); title.textContent = t.slot(index + 1);
@@ -1628,7 +1632,12 @@ export class ClimateFlowCard extends HTMLElementBase {
         box.append(field); slots.append(box);
       })}; renderSlots(); body.append(slots);
       const error = document.createElement('p'); error.className = 'error'; error.textContent = this._scheduleError || '';
-      const add = document.createElement('button'); add.className = 'btn ghost'; add.textContent = t.addSlot; add.addEventListener('click', () => { this._scheduleDraft.slots.push({ id: globalThis.crypto?.randomUUID?.() || `slot-${Date.now()}-${Math.random().toString(36).slice(2)}`, days: [1], start: '08:00', end: '09:00', temperature: 20, range: false, targetTempLow: null, targetTempHigh: null }); renderSlots(); });
+      const add = document.createElement('button'); add.className = 'btn ghost'; add.textContent = t.addSlot;
+      // The backend refuses more than 50 slots: the editor stops offering the
+      // button instead of letting the save call discover it.
+      addSlotButton = add;
+      add.disabled = this._scheduleDraft.slots.length >= MAX_PROGRAM_SLOTS;
+      add.addEventListener('click', () => { if (this._scheduleDraft.slots.length >= MAX_PROGRAM_SLOTS) return; this._scheduleDraft.slots.push({ id: globalThis.crypto?.randomUUID?.() || `slot-${Date.now()}-${Math.random().toString(36).slice(2)}`, days: [1], start: '08:00', end: '09:00', temperature: 20, range: false, targetTempLow: null, targetTempHigh: null }); renderSlots(); });
       body.append(add); body.append(error);
       const actions = document.createElement('div'); actions.className = 'dlg-actions';
       const del = document.createElement('button'); del.className = 'btn danger'; del.textContent = t.deleteProgram; del.addEventListener('click', async () => { try { await this._hass.callService('climate_flow_scheduler', 'delete_program', { climate_entity: this.config.entity }); this._closeSchedule(dialog); } catch (err) { error.textContent = errorLabel(t, err?.message || err); } }); actions.append(del);

@@ -16,6 +16,7 @@ import {
   pillStatusParts, CARD_SURFACES, sliderFillPercent, paintSliderFill, CARD_ACTIONS,
   normalizeCardAction, MODE_ACCENTS, modeAccentColor, cardLanguage, mainTemperatureKind,
   CARD_OPTION_DEFAULTS, cardDefault, stripCardDefaults, heroTemperaturePlan,
+  MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots,
 } from './frontend/climate-flow-card.js';
 
 import {
@@ -338,6 +339,44 @@ test('schedule draft conversion and validation', () => {
   assert.ok(validateScheduleDraft({ slots: [{ ...draft.slots[0], temperature: '' }] }));
 });
 
+test('the editor refuses the overlaps, the cap and the slot ids the backend refuses', () => {
+  const slot = (id, days, start, end) => ({
+    id, days, start, end, temperature: 20, range: false, targetTempLow: null, targetTempHigh: null,
+  });
+  const draftOf = (...slots) => ({ enabled: true, awayTemperature: null, hvacMode: null, slots });
+
+  assert.equal(MAX_PROGRAM_SLOTS, 50, 'the backend cap');
+  assert.equal(SLOT_ID_PATTERN.test('weekday-comfort'), true);
+  assert.equal(SLOT_ID_PATTERN.test('-leading-hyphen'), false);
+  assert.equal(SLOT_ID_PATTERN.test(`x${'y'.repeat(64)}`), false, '64 characters is the limit');
+
+  // Touching slots are adjacent, not overlapping.
+  assert.equal(overlappingSlots([slot('a', [1], '08:00', '10:00'), slot('b', [1], '10:00', '12:00')]), null);
+  assert.deepEqual(overlappingSlots([slot('a', [1], '06:00', '08:00'), slot('b', [1], '07:00', '09:00')]), ['a', 'b']);
+  // The same hours on different days never clash.
+  assert.equal(overlappingSlots([slot('a', [1], '08:00', '10:00'), slot('b', [2], '08:00', '10:00')]), null);
+  // An overnight slot continues into the next day, and Sunday wraps to Monday.
+  assert.deepEqual(overlappingSlots([slot('a', [1], '22:00', '03:00'), slot('b', [2], '02:00', '04:00')]), ['a', 'b']);
+  assert.deepEqual(overlappingSlots([slot('a', [7], '22:00', '03:00'), slot('b', [1], '02:00', '03:00')]), ['a', 'b']);
+  assert.equal(overlappingSlots([slot('a', [1], '22:00', '03:00'), slot('b', [3], '02:00', '04:00')]), null);
+  // A malformed time is left to the shape validation instead of crashing.
+  assert.equal(overlappingSlots([slot('a', [1], '25:00', '03:00')]), null);
+
+  // The validator surfaces the clash with both ids, in the interface language.
+  const overlap = draftOf(slot('morning', [1], '06:00', '08:00'), slot('early', [1], '07:00', '09:00'));
+  assert.equal(validateScheduleDraft(overlap), 'Slots "morning" and "early" overlap.');
+  assert.match(validateScheduleDraft(overlap, cardStrings('it')), /si sovrappongono/);
+
+  // 51 slots exceed the cap; ids the backend would reject are caught here too.
+  const many = Array.from({ length: 51 }, (_, index) => {
+    const start = index * 20, pad = (value) => String(value).padStart(2, '0');
+    return slot(`s${index}`, [1], `${pad(Math.floor(start / 60))}:${pad(start % 60)}`, `${pad(Math.floor((start + 20) / 60))}:${pad((start + 20) % 60)}`);
+  });
+  assert.equal(validateScheduleDraft(draftOf(...many.slice(0, 50))), null, '50 slots are allowed');
+  assert.equal(validateScheduleDraft(draftOf(...many)), 'A program may contain at most 50 slots.');
+  assert.match(validateScheduleDraft(draftOf({ ...slot('-bad', [1], '08:00', '09:00') })), /Each slot needs days/);
+});
+
 test('layout normalization accepts the three supported layouts and nothing else', () => {
   assert.equal(normalizeLayout(undefined), 'pill');
   assert.equal(normalizeLayout(null), 'pill');
@@ -390,8 +429,8 @@ test('dual-slot drafts carry the pair through validation and the payload', () =>
 
 test('dual-slot draft validation mirrors the backend shape rules', () => {
   const base = { enabled: true, awayTemperature: null, hvacMode: null };
-  const range = { id: 'a', days: [1], start: '09:00', end: '10:00', temperature: null, range: true, targetTempLow: 18, targetTempHigh: 22 };
-  const single = { ...range, range: false, temperature: 21, targetTempLow: null, targetTempHigh: null };
+  const range = { id: 'range', days: [2], start: '09:00', end: '10:00', temperature: null, range: true, targetTempLow: 18, targetTempHigh: 22 };
+  const single = { ...range, id: 'single', days: [1], range: false, temperature: 21, targetTempLow: null, targetTempHigh: null };
   assert.equal(validateScheduleDraft({ ...base, slots: [range] }), null, 'a dual slot is valid on its own');
   assert.equal(validateScheduleDraft({ ...base, slots: [single] }), null, 'a single slot is valid on its own');
   assert.match(validateScheduleDraft({ ...base, slots: [single, range] }), /need a program HVAC mode/i, 'mixed programs need an explicit scalar-slot mode');

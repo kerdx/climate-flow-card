@@ -16,6 +16,46 @@ export const numeric = (v) => {
 // both target temperatures (the backend requires dual slots in that case).
 const SCHEDULABLE_MODES = ['off', 'heat', 'cool', 'auto', 'dry', 'fan_only', 'heat_cool'];
 
+// Both limits mirror schedule.py: a program holds at most 50 slots, and a slot
+// id starts alphanumeric and uses letters, digits, dots, underscores or
+// hyphens. They are duplicated rather than fetched because the editor must
+// refuse what the backend would refuse, without a round trip.
+export const MAX_PROGRAM_SLOTS = 50;
+export const SLOT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+const slotMinutes = (value) => {
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
+  const [hour, minute] = value.split(':').map(Number);
+  return hour * 60 + minute;
+};
+
+/** The first overlapping pair of slots as `[first, second]`, or null.
+
+ * The same intervals the backend validates: an end earlier than its start
+ * continues into the next day, and touching slots (08:00-10:00, 10:00-12:00)
+ * do not overlap.
+ */
+export const overlappingSlots = (slots) => {
+  const occupied = new Map();
+  for (const slot of Array.isArray(slots) ? slots : []) {
+    const start = slotMinutes(slot.start), end = slotMinutes(slot.end);
+    if (start === null || end === null || start === end) continue;
+    const days = Array.isArray(slot.days) ? slot.days : [];
+    for (const day of days) {
+      const intervals = end > start ? [[day, start, end]] : [[day, start, 1440], [day % 7 + 1, 0, end]];
+      for (const [targetDay, low, high] of intervals) {
+        if (low === high) continue;
+        const entries = occupied.get(targetDay) || [];
+        const clash = entries.find((entry) => low < entry.end && entry.start < high);
+        if (clash) return [clash.id, slot.id];
+        entries.push({ start: low, end: high, id: slot.id });
+        occupied.set(targetDay, entries);
+      }
+    }
+  }
+  return null;
+};
+
 export const effectiveStep = (entity, fallback = 0.5, override = null) => {
   // An explicitly configured step wins over the entity's declared step, so a
   // card can offer 0.5 increments on an entity that declares 1.
@@ -60,13 +100,14 @@ export const draftSlotPayload = (slot) => {
 export const validateScheduleDraft = (draft, strings = STRINGS.en, entity = undefined) => {
   if (!draft || typeof draft.enabled !== 'boolean' || !Array.isArray(draft.slots)) return strings.invalidSchedule;
   if (draft.enabled && draft.slots.length === 0) return strings.needSlot;
+  if (draft.slots.length > MAX_PROGRAM_SLOTS) return strings.tooManySlots;
   const away = draft.awayTemperature;
   if (away !== null && away !== undefined && String(away).trim() !== '' && numeric(away) === null) return strings.awayNumber;
   const hasAwayTarget = away !== null && away !== undefined && String(away).trim() !== '';
   const mode = draft.hvacMode;
   if (mode !== null && mode !== undefined && mode !== '' && !SCHEDULABLE_MODES.includes(mode)) return strings.badMode;
   for (const slot of draft.slots) {
-    if (!slot.id || !Array.isArray(slot.days) || !slot.days.length || !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.end) || slot.start === slot.end) return strings.slotInvalid;
+    if (typeof slot.id !== 'string' || !SLOT_ID_PATTERN.test(slot.id) || !Array.isArray(slot.days) || !slot.days.length || !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.end) || slot.start === slot.end) return strings.slotInvalid;
     if (slot.range) {
       const low = numeric(slot.targetTempLow), high = numeric(slot.targetTempHigh);
       if (slot.targetTempLow === '' || slot.targetTempHigh === '' || low === null || high === null || low >= high) return strings.rangeInvalid;
@@ -77,6 +118,10 @@ export const validateScheduleDraft = (draft, strings = STRINGS.en, entity = unde
   // Shape rules mirroring the backend: heat_cool has no single temperature to
   // send. Mixed schedules use hvac_mode for scalar slots and temporarily
   // switch range slots to heat_cool.
+  // The backend rejects an overlap with slots_overlap: the editor catches it
+  // before the service call, so the user sees which two slots clash.
+  const overlap = overlappingSlots(draft.slots);
+  if (overlap) return strings.slotsOverlap(overlap[0], overlap[1]);
   const hasRange = draft.slots.some((slot) => slot.range);
   const hasSingle = draft.slots.some((slot) => !slot.range);
   const mixedTargets = hasRange && hasSingle;
@@ -173,7 +218,6 @@ export const normalizeLayout = (value) => {
 export const CARD_SURFACES = ['default', 'elevated', 'blend'];
 export const normalizeAccentColor = (value) => (typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim().toLowerCase() : null);
 export const normalizeSurface = (value) => (CARD_SURFACES.includes(value) ? value : 'default');
-
 // Card actions: what a tap, a long press and a double tap do on the card
 // background. `toggle` is the historic behaviour (switch heating on/off),
 // `more-info` opens the entity details, `none` leaves the gesture inert.

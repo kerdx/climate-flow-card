@@ -190,6 +190,22 @@ class PackageTests(unittest.TestCase):
         real_suite = (ROOT / "tests_backend/test_real_homeassistant.py").read_text(encoding="utf-8")
         self.assertIn("__climate_flow_stub__", real_suite, "the real-HA suite must check the marker")
 
+    def test_card_limits_match_the_backend(self):
+        """The editor repeats two backend limits on purpose: keep them equal.
+
+        The card refuses an overlap, a 51st slot and a malformed slot id before
+        the service call, which means the numbers live in two places.
+        """
+        schedule = (ROOT / "custom_components/climate_flow_scheduler/schedule.py").read_text(encoding="utf-8")
+        model = (ROOT / "frontend/lib/model.js").read_text(encoding="utf-8")
+        backend_cap = re.search(r"if len\(slots\) > (\d+):", schedule)
+        card_cap = re.search(r"MAX_PROGRAM_SLOTS = (\d+);", model)
+        self.assertIsNotNone(backend_cap, "the backend slot cap is declared in schedule.py")
+        self.assertIsNotNone(card_cap, "the editor slot cap is declared in frontend/lib/model.js")
+        self.assertEqual(backend_cap.group(1), card_cap.group(1))
+        self.assertIn('_SLOT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")', schedule)
+        self.assertIn("SLOT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/", model)
+
     def test_manifest_version_matches_changelog(self):
         """The manifest version must match the newest CHANGELOG section."""
         with (ROOT / "custom_components/climate_flow_scheduler/manifest.json").open(encoding="utf-8") as file:

@@ -674,6 +674,32 @@ test('the schedule editor opens for an entity that has no program yet', () => {
   assert.equal(slotFields(dialog).length, 3);
 });
 
+test('the editor stops adding slots at the backend cap', () => {
+  const slots = Array.from({ length: 49 }, (_, index) => {
+    const start = index * 20, pad = (value) => String(value).padStart(2, '0');
+    return {
+      id: `s${index}`, days: [1],
+      start: `${pad(Math.floor(start / 60))}:${pad(start % 60)}`,
+      end: `${pad(Math.floor((start + 20) / 60))}:${pad((start + 20) % 60)}`,
+      temperature: 20,
+    };
+  });
+  const { card, shadow } = build({ programState: program(slots) });
+  card._openSchedule();
+  const dialog = editorDialog(shadow);
+  const addButton = () => [...dialog.querySelectorAll('button')].find((item) => item.textContent === '+ Add slot');
+  assert.equal(addButton().disabled, false, '49 of 50: still room');
+  addButton().click();
+  assert.equal(card._scheduleDraft.slots.length, 50);
+  assert.equal(addButton().disabled, true, 'the cap disables the button');
+  addButton().click();
+  assert.equal(card._scheduleDraft.slots.length, 50, 'a click at the cap is a no-op');
+  // Dropping a slot re-opens the editor.
+  dialog.querySelector('.slot .remove').click();
+  assert.equal(card._scheduleDraft.slots.length, 49);
+  assert.equal(addButton().disabled, false, 'the cap is re-checked on every render');
+});
+
 test('the schedule editor still reports a missing backend', () => {
   const { card, shadow } = build({});
   card._openSchedule();
