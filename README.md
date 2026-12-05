@@ -48,6 +48,8 @@ The card is loaded by the integration itself, so it only exists once the integra
 - `main_temperature` chooses whether the current or target temperature is prominent. On the circular layout, choosing `current` makes the dial display-only; activating it opens the climate entity details.
 - The card editor exposes the same settings as YAML. Background tap, hold, and double-tap actions can independently toggle the climate, open more-info, or do nothing; the default tap remains the historic toggle action.
 - Optional calibration, deadzone, sensor-source, and child-lock entities open in a separate **Device settings** panel. The card sends changes directly to those number, select, and switch entities; it does not duplicate the weekly schedule.
+- The same panel carries the thermostat's own **fan mode** and **swing mode** when the entity exposes `fan_modes` or `swing_modes`, so a heat pump can be tuned without leaving the card; a thermostat without them keeps the panel and the card as they are.
+- The card speaks English, Italian, German, French and Spanish. The long editor help texts and the backend error descriptions are English only today, and a language that misses a string falls back to English instead of showing an empty label.
 
 ## Card configuration
 
@@ -60,7 +62,8 @@ layout: pill # pill | compact | circular
 # surface: default # default | elevated (contrast and depth) | blend (no background, for dark dashboards)
 # main_temperature: target # target | current: which temperature takes the prominent slot
 # show_entity_picture: false # replace the circular icon with the entity picture
-# language: auto # auto | en | it: fixes the card language independently of the interface
+# language: auto # auto | en | it | de | fr | es: fixes the card language independently of the interface
+# show_next_change: true # show when the program changes next and the target that applies from then on
 # Optional background actions (the default tap still toggles heating off/on):
 # tap_action: toggle # toggle | more-info | none
 # hold_action: none # toggle | more-info | none (long press)
@@ -150,7 +153,6 @@ The card is edited in `frontend/climate-flow-card.js` and served minified from t
 - JavaScript lint: `npm run lint` (defect rules only, configured in `eslint.config.js`)
 - Build the served card: `npm run build`, or verify it: `npm run build:check`
 - Python tests: `python3 -m unittest discover -s tests_backend`
-- Browser checks: `npm run test:e2e` (Playwright + axe). They load the served bundle from `e2e/fixture.html`, which stands in for the Home Assistant theme variables and custom elements, and check the three layouts at 360 and 900 px: nothing overflows, every control is at least 24×24 px, the accessibility audit reports no WCAG 2.1/2.2 A or AA violation in the light and the dark theme, and the screenshots of the run are attached to the report. Pixel baselines are not used: font stacks differ between machines, and a failed comparison would report the font, not the card. The first run needs the browser: `npx playwright install --with-deps chromium`.
 - Python lint: `ruff check custom_components tests_backend` (rules configured in `pyproject.toml`)
 - Real Home Assistant compatibility: install Home Assistant, then run the Python tests; `tests_backend/test_real_homeassistant.py` exercises the real keyed state tracker and the real entity classes instead of the stubs. CI runs this against the minimum supported release (`2025.1.0`) and against the newest one, the second as a non-blocking canary so an upstream change is visible before it reaches a user's log.
 

@@ -11,12 +11,12 @@ import {
   normalizeLayout, isClimateActive, isClimateHeating, isScheduleEnabled, awayTemperaturePayload,
   schedulableModes, manualOverrideServicePayload, overrideDurationChoices, formatOverrideExpiry,
   overrideFocusSelector, pauseServicePayload, pauseDurationChoices, activePause,
-  PAUSE_DURATIONS, climateStatusKey, statusLabel, modeLabel, resolveLanguage, cardStrings,
+  PAUSE_DURATIONS, STRINGS, climateStatusKey, statusLabel, modeLabel, resolveLanguage, cardStrings,
   fieldLabel, pickEntityTimestamp, formatRelativeTime, relativeRefreshDelay, formatNumber,
   pillStatusParts, CARD_SURFACES, sliderFillPercent, paintSliderFill, CARD_ACTIONS,
   normalizeCardAction, MODE_ACCENTS, modeAccentColor, cardLanguage, mainTemperatureKind,
   CARD_OPTION_DEFAULTS, cardDefault, stripCardDefaults, heroTemperaturePlan,
-  MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots, onAccentColor,
+  MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots, onAccentColor, nextChangeInfo,
 } from './frontend/climate-flow-card.js';
 
 import {
@@ -50,7 +50,7 @@ test('editor schema exposes climate entity and all supported visual options', ()
   const fields = configSchemaFields();
   assert.deepEqual(fields[0].selector.entity, { filter: { domain: ['climate'] } });
   const names = fields.map((entry) => entry.name);
-  for (const name of ['entity', 'name', 'icon', 'layout', 'accent_color', 'surface', 'step', 'show_state_chip', 'show_current_temperature_chip', 'show_humidity_chip', 'show_unavailable_badge', 'show_mode_buttons', 'show_step_controls', 'show_schedule_button', 'calibration_entity', 'deadzone_entity', 'sensor_source_entity', 'child_lock_entity']) assert.ok(names.includes(name));
+  for (const name of ['entity', 'name', 'icon', 'layout', 'accent_color', 'surface', 'step', 'show_state_chip', 'show_current_temperature_chip', 'show_humidity_chip', 'show_next_change', 'show_unavailable_badge', 'show_mode_buttons', 'show_step_controls', 'show_schedule_button', 'calibration_entity', 'deadzone_entity', 'sensor_source_entity', 'child_lock_entity']) assert.ok(names.includes(name));
   // The native preset dropdown next to the setpoint is gone for good.
   assert.equal(names.includes('show_preset_modes'), false);
   assert.deepEqual(fields.find((entry) => entry.name === 'layout').selector, { select: { mode: 'dropdown', options: ['pill', 'compact', 'circular'] } });
@@ -62,7 +62,7 @@ test('editor schema exposes climate entity and all supported visual options', ()
   assert.deepEqual(fields.find((entry) => entry.name === 'child_lock_entity').selector.entity.filter.domain, ['switch']);
   assert.deepEqual(defaultCardConfig('climate.living_room'), {
     entity: 'climate.living_room', layout: 'pill',
-    show_state_chip: true, show_current_temperature_chip: true, show_humidity_chip: false,
+    show_state_chip: true, show_current_temperature_chip: true, show_humidity_chip: false, show_next_change: true,
     show_unavailable_badge: true, show_mode_buttons: true, show_step_controls: true, show_schedule_button: true,
   });
   assert.equal(Object.hasOwn(defaultCardConfig('climate.living_room'), 'show_preset_modes'), false);
@@ -212,10 +212,47 @@ test('per-mode accents, card language and main temperature helpers', () => {
   assert.equal(mainTemperatureKind('bogus'), 'target');
   // Both are validated like the other cosmetic options.
   assert.throws(() => configuredCard({ ...defaultCardConfig('climate.living_room'), main_temperature: 'both' }), /main_temperature/);
-  assert.throws(() => configuredCard({ ...defaultCardConfig('climate.living_room'), language: 'fr' }), /language must be/);
+  assert.throws(() => configuredCard({ ...defaultCardConfig('climate.living_room'), language: 'nl' }), /language must be/);
   const card = configuredCard({ ...defaultCardConfig('climate.living_room'), language: 'it', main_temperature: 'current' });
   assert.equal(card.config.main_temperature, 'current');
   assert.equal(cardLanguage(card.config, 'en'), 'it');
+});
+
+test('the next change names the boundary and the target that starts there', () => {
+  // Local times on purpose: the card shows the wall clock of the browser, and
+  // the slot days and starts in the program are wall clock too.
+  const monday = new Date(2026, 0, 5, 17, 30); // Monday, 17:30 local
+  const now = monday.getTime();
+  const at = (minutes) => new Date(now + minutes * 60e3).toISOString();
+  const program = (overrides = {}) => ({
+    enabled: true,
+    next_change: at(30),
+    slots: [
+      { id: 'evening', days: [1], start: '18:00', end: '23:00', temperature: 20.5 },
+      { id: 'range', days: [1], start: '18:00', end: '23:00', target_temp_low: 18, target_temp_high: 22 },
+    ],
+    ...overrides,
+  });
+  const single = nextChangeInfo(program(), now);
+  assert.equal(single.time, '18:00');
+  assert.equal(single.temperature, 20.5);
+  assert.equal(single.low, null);
+  // A boundary that only closes a slot carries no target of its own.
+  const closing = nextChangeInfo(program({ next_change: at(90) }), now);
+  assert.equal(closing.time, '19:00');
+  assert.equal(closing.temperature, null);
+  // A disabled program has no boundary, and neither has one in the past.
+  assert.equal(nextChangeInfo(program({ enabled: false }), now), null);
+  assert.equal(nextChangeInfo(program({ next_change: at(-1) }), now), null);
+  assert.equal(nextChangeInfo(program({ next_change: null }), now), null);
+  assert.equal(nextChangeInfo(null, now), null);
+  // Sunday is 7 in the slot days, not 0.
+  const sunday = new Date(2026, 0, 4, 17, 30);
+  const sundayProgram = program({
+    next_change: new Date(sunday.getTime() + 30 * 60e3).toISOString(),
+    slots: [{ id: 'sunday', days: [7], start: '18:00', end: '20:00', temperature: 19 }],
+  });
+  assert.equal(nextChangeInfo(sundayProgram, sunday.getTime()).temperature, 19);
 });
 
 test('hero slot prefers the configured temperature and falls back, chip takes the other', () => {
@@ -582,12 +619,55 @@ test('status key prefers hvac_action and labels stay readable', () => {
   assert.equal(statusLabel(null), '');
 });
 
+test('every translated language covers the surface and never invents keys', () => {
+  const languages = Object.keys(STRINGS);
+  assert.deepEqual(languages, ['en', 'it', 'de', 'fr', 'es']);
+  const english = STRINGS.en;
+  // A language table may skip the long help texts and the backend error codes
+  // (cardStrings fills them in from English), but a key it does carry has to be
+  // a key English knows about: a typo would otherwise be invisible.
+  const untranslated = new Set(['errors', 'help']);
+  const visible = Object.keys(english).filter((key) => !untranslated.has(key));
+  for (const code of languages.slice(1)) {
+    const table = STRINGS[code];
+    for (const key of Object.keys(table)) assert.ok(Object.hasOwn(english, key), `${code} adds an unknown key: ${key}`);
+    for (const key of visible) assert.ok(Object.hasOwn(table, key), `${code} misses ${key}`);
+    for (const section of ['fields', 'modes', 'statuses', 'sections']) {
+      for (const key of Object.keys(table[section])) {
+        assert.ok(Object.hasOwn(english[section], key), `${code} adds an unknown ${section}.${key}`);
+      }
+      for (const key of Object.keys(english[section])) {
+        assert.ok(Object.hasOwn(table[section], key), `${code} misses ${section}.${key}`);
+      }
+    }
+    assert.equal(table.dayNames.length, 7, `${code} needs seven day names`);
+    assert.equal(new Set(table.dayPills).size, 7, `${code} needs seven distinct day labels`);
+    assert.deepEqual(table.dayPills.map((pill) => pill.length), [2, 2, 2, 2, 2, 2, 2], `${code} keeps the pills two letters wide`);
+    // Every value is a string or a function that returns one; a missing
+    // translation would render "undefined" in the card.
+    for (const [key, value] of Object.entries(table)) {
+      if (typeof value === 'function' || Array.isArray(value) || (value && typeof value === 'object')) continue;
+      assert.equal(typeof value, 'string', `${code}.${key} is a string`);
+      assert.ok(value.trim(), `${code}.${key} is not empty`);
+    }
+  }
+  // The parts a language may skip come from English, and the merge is cached.
+  assert.equal(cardStrings('de').errors.no_program, english.errors.no_program);
+  assert.equal(cardStrings('de').help.entity, english.help.entity);
+  assert.equal(cardStrings('de').fields.show_next_change, 'Nächste geplante Änderung anzeigen');
+  assert.equal(cardStrings('fr').nextChangeAt('18:00', '20,5 °C'), 'Prochain 18:00 · 20,5 °C');
+  assert.equal(cardStrings('es').statuses.heating, 'Calentando');
+  assert.equal(cardStrings('es-ES').statuses.heating, 'Calentando');
+  assert.equal(cardStrings('nl').statuses.heating, 'Heating');
+});
+
 test('UI strings follow the Home Assistant locale with an English fallback', () => {
   assert.equal(resolveLanguage('it'), 'it');
   assert.equal(resolveLanguage('it-IT'), 'it');
   assert.equal(resolveLanguage('IT-it'), 'it');
   assert.equal(resolveLanguage('en-US'), 'en');
-  assert.equal(resolveLanguage('de'), 'en');
+  assert.equal(resolveLanguage('de'), 'de');
+  assert.equal(resolveLanguage('nl'), 'en');
   assert.equal(resolveLanguage(undefined), 'en');
   assert.equal(resolveLanguage(null), 'en');
   assert.equal(cardStrings('it').saveProgram, 'Salva programma');
@@ -596,7 +676,7 @@ test('UI strings follow the Home Assistant locale with an English fallback', () 
   assert.equal(cardStrings('it').dontChange, 'Non cambiare');
   assert.equal(cardStrings('en').badMode, 'Unsupported HVAC mode.');
   assert.equal(cardStrings('it-IT').outsideSchedule, 'Fuori orario');
-  assert.equal(cardStrings('de').saveProgram, 'Save program');
+  assert.equal(cardStrings('de').saveProgram, 'Plan speichern');
   assert.deepEqual(cardStrings('it').dayPills, ['Lu', 'Ma', 'Me', 'Gi', 'Ve', 'Sa', 'Do']);
   assert.deepEqual(cardStrings('en').dayPills, ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']);
   assert.equal(modeLabel('heat', cardStrings('it')), 'Caldo');

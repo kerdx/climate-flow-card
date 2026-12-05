@@ -57,9 +57,9 @@ export const EDITOR_CSS = `
   .ed-sec h3 + .ed-row{border-top:0}
   .ed-txt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 180px}
   .ed-lbl{font-size:14px;font-weight:500}
-  .ed-help{font-size:12px;color:var(--secondary-text-color);line-height:1.35}
+  .ed-help{font-size:12px;color:var(--cf-muted-text,var(--secondary-text-color));line-height:1.35}
   .ed-input{flex:1 1 160px;max-width:260px;min-width:0;font:inherit;font-size:14px;color:var(--primary-text-color);background:var(--card-background-color,var(--ha-card-background));border:1px solid var(--divider-color);border-radius:10px;padding:9px 10px}
-  .ed-input::placeholder{color:var(--secondary-text-color)}
+  .ed-input::placeholder{color:var(--cf-muted-text,var(--secondary-text-color))}
   .ed-input:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px;border-color:transparent}
   ha-entity-picker{flex:1 1 200px;max-width:320px;min-width:0}
   .sw{appearance:none;-webkit-appearance:none;flex:0 0 auto;position:relative;width:42px;height:24px;border-radius:999px;background:var(--divider-color);border:0;margin:0;cursor:pointer;transition:background .2s}
@@ -68,7 +68,7 @@ export const EDITOR_CSS = `
   .sw:checked::after{transform:translateX(18px)}
   .sw:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
   .ed-seg{display:inline-flex;gap:3px;background:var(--card-background-color,var(--ha-card-background));border:1px solid var(--divider-color);border-radius:999px;padding:3px;flex:0 0 auto}
-  .ed-seg button{font:inherit;font-size:13px;font-weight:600;color:var(--secondary-text-color);background:transparent;border:0;border-radius:999px;padding:6px 16px;cursor:pointer}
+  .ed-seg button{font:inherit;font-size:13px;font-weight:600;color:var(--cf-muted-text,var(--secondary-text-color));background:transparent;border:0;border-radius:999px;padding:6px 16px;cursor:pointer}
   .ed-seg button[aria-pressed="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--cf-on-accent,var(--text-primary-color,#fff))}
   .ed-seg button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
   .ed-color{display:flex;align-items:center;gap:10px;flex:0 0 auto}

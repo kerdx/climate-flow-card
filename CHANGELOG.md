@@ -20,6 +20,11 @@
 - Pick the text colour drawn on the accent by its contrast instead of using the theme's `--text-primary-color`: white on the pastel heat accent was 2.1:1 for the temperature chip, and the HVAC select label was 1.9:1 on its tinted background. Both now pass 4.5:1, and a dark custom accent still gets white.
 - Enlarge the step buttons of the narrow pill layout to a 24 px pointer target.
 - Add browser checks (Playwright + axe) for the three layouts at a phone and a desktop width: horizontal overflow, 24 px pointer targets, and zero WCAG 2.1/2.2 A and AA violations in the light and dark theme, with the screenshots attached to the run.
+- Show when the program changes next, and the target that applies from then on, in all three layouts (`show_next_change`, on by default). The card reads the `next_change` the sensor already published instead of leaving the question to the calendar.
+- Translate the card into German, French and Spanish. A language table may cover only the visible surface: the missing strings — the long editor help texts and the backend error descriptions — fall back to English key by key instead of blanking the label.
+- Expose the thermostat's fan mode and swing mode in the Device settings panel, so a heat pump can be tuned without leaving the card. The panel appears for a thermostat that has them even with no auxiliary entity configured.
+- Judge the muted text by the surface it sits on: the theme's secondary colour is 3.8:1 on the secondary background the card uses for chips and captions, and 4.5:1 on the tinted card of the hover state. Both now clear 4.5:1, and the config editor publishes the accent (and the ink for it) itself, so its pressed segments no longer fall back to white on the theme blue.
+- Return the focus to the calendar button when the schedule editor closes: after an Escape the focus used to land on the body, and the next Tab restarted from the top of the dashboard.
 
 ## v1.9.3
 

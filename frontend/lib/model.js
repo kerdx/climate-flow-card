@@ -218,6 +218,10 @@ export const normalizeLayout = (value) => {
 export const CARD_SURFACES = ['default', 'elevated', 'blend'];
 export const normalizeAccentColor = (value) => (typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim().toLowerCase() : null);
 export const normalizeSurface = (value) => (CARD_SURFACES.includes(value) ? value : 'default');
+// Every language frontend/lib/strings.js translates. The editor menu and the
+// config validation read this list, so a new table cannot be added on one side
+// and forgotten on the other.
+export const CARD_LANGUAGES = ['en', 'it', 'de', 'fr', 'es'];
 // Text drawn on top of the accent. The theme's --text-primary-color assumes the
 // accent is --primary-color itself, and the card's per-mode accents are pastel
 // (white on the heat accent #f59f42 is 2.1:1, below the 4.5:1 that 12px text
@@ -499,6 +503,24 @@ export const currentTemperatureDisplay = (value, unit, locale) => {
   return formatted ? `${formatted} ${unit}` : '';
 };
 export const modes = (entity) => Array.isArray(entity?.attributes?.hvac_modes) ? entity.attributes.hvac_modes : [];
+// Fan speed and swing are the two climate controls the card does not put in a
+// layout: they live in the device settings panel, where there is room and where
+// a thermostat that exposes neither stays exactly as it is.
+export const auxiliaryClimateControls = (entity) => {
+  const attributes = entity?.attributes ?? {};
+  const controls = [];
+  // `list` holds the offered modes, `attribute` the current one: the entity
+  // publishes fan_modes/fan_mode and swing_modes/swing_mode in pairs.
+  for (const [key, list, attribute, service] of [
+    ['fanMode', 'fan_modes', 'fan_mode', 'set_fan_mode'],
+    ['swingMode', 'swing_modes', 'swing_mode', 'set_swing_mode'],
+  ]) {
+    const modes = attributes[list];
+    if (!Array.isArray(modes) || !modes.length) continue;
+    controls.push({ key, list, attribute, service, modes: modes.map(String) });
+  }
+  return controls;
+};
 export const manualOverrideServicePayload = (entityId, temperature, duration, step = null) => {
   if (typeof temperature !== 'number' || !Number.isFinite(temperature) || !['30m', '1h', '2h', 'next_change'].includes(duration)) return null;
   if (step !== null && (typeof step !== 'number' || !Number.isFinite(step) || step <= 0)) return null;
@@ -510,6 +532,29 @@ export const overrideDurationChoices = (strings) => [
 export const formatOverrideExpiry = (expiry, locale) => {
   const date = new Date(expiry);
   return Number.isNaN(date.getTime()) ? String(expiry ?? '') : date.toLocaleString(locale);
+};
+// The next boundary of the saved program. The sensor publishes the moment; the
+// slot that starts there supplies the target, so the card can say "Next 18:00 ·
+// 20.5°" without opening the calendar. A boundary that only ends a slot carries
+// no target, and a disabled program has no boundary at all.
+export const nextChangeInfo = (program, nowMs = Date.now()) => {
+  if (!program || program.enabled !== true) return null;
+  const at = typeof program.next_change === 'string' ? Date.parse(program.next_change) : NaN;
+  if (!Number.isFinite(at) || !(at > nowMs)) return null;
+  const date = new Date(at);
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  const weekday = date.getDay() === 0 ? 7 : date.getDay();
+  const slots = Array.isArray(program.slots) ? program.slots : [];
+  const slot = slots.find((entry) => entry?.start === time && Array.isArray(entry.days) && entry.days.includes(weekday));
+  const low = numeric(slot?.target_temp_low);
+  const high = numeric(slot?.target_temp_high);
+  return {
+    at,
+    time,
+    temperature: numeric(slot?.temperature),
+    low: low !== null && high !== null ? low : null,
+    high: low !== null && high !== null ? high : null,
+  };
 };
 export const overrideFocusSelector = (slider, delta) => slider ? '.slider' : delta !== null ? `[data-delta="${delta}"]` : '.setpoint, .target, button, input, select';
 // Vacation pause: the backend holds one target for a number of days, then the
@@ -541,7 +586,7 @@ export const schedulableModes = (entity) => {
 // entity that declares no step.
 export const defaultCardConfig = (entity = 'climate.example') => ({
   entity, layout: 'pill',
-  show_state_chip: true, show_current_temperature_chip: true, show_humidity_chip: false,
+  show_state_chip: true, show_current_temperature_chip: true, show_humidity_chip: false, show_next_change: true,
   show_unavailable_badge: true, show_mode_buttons: true, show_step_controls: true, show_schedule_button: true,
 });
 // Home Assistant expects a suggestion object ({ config }), not a bare card
@@ -599,11 +644,11 @@ export const configSchema = [
     field('layout', { select: { mode: 'dropdown', options: ['pill', 'compact', 'circular'] } }),
     field('accent_color', { color: {} }),
     field('surface', { select: { mode: 'dropdown', options: CARD_SURFACES } }),
-    field('language', { select: { mode: 'dropdown', options: ['auto', 'en', 'it'] } }),
+    field('language', { select: { mode: 'dropdown', options: ['auto', ...CARD_LANGUAGES] } }),
     field('entity_picture', { text: {} }),
   ]),
   grid('chips', [
-    ...['show_state_chip', 'show_current_temperature_chip', 'show_humidity_chip', 'show_unavailable_badge', 'show_entity_picture'].map((name) => field(name, { boolean: {} })),
+    ...['show_state_chip', 'show_current_temperature_chip', 'show_humidity_chip', 'show_next_change', 'show_unavailable_badge', 'show_entity_picture'].map((name) => field(name, { boolean: {} })),
     field('main_temperature', { select: { mode: 'dropdown', options: ['target', 'current'] } }),
   ]),
   // Advanced controls are grouped separately: new presets omit step so the

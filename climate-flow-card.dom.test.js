@@ -548,6 +548,50 @@ test('auxiliary settings dialog displays live values and calls each entity domai
   card.disconnectedCallback?.();
 });
 
+test('fan and swing modes live in the settings panel and call the climate services', async () => {
+  const entity = climateEntity({}, {
+    fan_modes: ['auto', 'low', 'medium', 'high'],
+    fan_mode: 'low',
+    swing_modes: ['off', 'vertical', 'horizontal'],
+    swing_mode: 'vertical',
+  });
+  const { card, calls, shadow } = build({ entity });
+  // The launcher appears for a thermostat that has these controls, even with no
+  // auxiliary entity configured.
+  const launcher = shadow.querySelector('.auxiliary');
+  assert.ok(launcher, 'a thermostat with fan modes reaches the panel');
+  launcher.click();
+  const dialog = shadow.querySelector('.aux-dialog');
+  const fan = dialog.querySelector('select[aria-label="Fan mode"]');
+  const swing = dialog.querySelector('select[aria-label="Swing mode"]');
+  assert.deepEqual([...fan.options].map((option) => option.value), ['auto', 'low', 'medium', 'high']);
+  assert.equal(fan.value, 'low', 'the current fan mode is selected');
+  assert.equal(swing.value, 'vertical');
+
+  fan.value = 'high';
+  fan.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  swing.value = 'off';
+  swing.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  // The card calls the service from a microtask, so the assertions wait one turn.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [
+    ['climate', 'set_fan_mode', { entity_id: 'climate.living_room', fan_mode: 'high' }],
+    ['climate', 'set_swing_mode', { entity_id: 'climate.living_room', swing_mode: 'off' }],
+  ]);
+  // A mode the entity does not offer is refused instead of being sent.
+  calls.length = 0;
+  fan.value = 'turbo';
+  fan.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, []);
+  card.disconnectedCallback?.();
+
+  // A thermostat without them keeps both the panel and the card unchanged.
+  const plain = build();
+  assert.equal(plain.shadow.querySelector('.auxiliary'), null);
+  plain.card.disconnectedCallback?.();
+});
+
 test('editor entity fields accept the configured auxiliary domains and can be cleared', () => {
   const editor = document.createElement('climate-flow-card-editor');
   editor.setConfig({ entity: 'climate.living_room' });
@@ -672,6 +716,33 @@ test('the schedule editor opens for an entity that has no program yet', () => {
   add.click();
   assert.equal(card._scheduleDraft.slots.length, 1, 'the slot is added to the draft');
   assert.equal(slotFields(dialog).length, 3);
+});
+
+test('every layout shows when the program changes next, and its target', () => {
+  // Built from the clock: the chip is about the future, so a fixed timestamp in
+  // the fixture would silently stop rendering it.
+  const pad = (value) => String(value).padStart(2, '0');
+  const boundary = new Date(Date.now() + 30 * 60e3);
+  const start = `${pad(boundary.getHours())}:${pad(boundary.getMinutes())}`;
+  const weekday = boundary.getDay() === 0 ? 7 : boundary.getDay();
+  const slots = [{ id: 'next', days: [weekday], start, end: '23:59', temperature: 21.5 }];
+  const programState = program(slots, { next_change: boundary.toISOString() });
+
+  for (const layout of ['pill', 'compact', 'circular']) {
+    const { shadow } = build({ config: { layout }, programState });
+    assert.match(shadow.textContent, new RegExp(`Next ${start} · 21\\.5°`), `${layout} shows the boundary and the target`);
+  }
+
+  // The toggle hides it, and a program that is off has no boundary to show.
+  const hidden = build({ config: { show_next_change: false }, programState });
+  assert.doesNotMatch(hidden.shadow.textContent, /Next \d\d:\d\d/);
+  const disabled = build({ programState: program(slots, { enabled: false, next_change: boundary.toISOString() }) });
+  assert.doesNotMatch(disabled.shadow.textContent, /Next \d\d:\d\d/);
+  // A boundary that only closes a slot keeps the time and drops the target.
+  const closing = new Date(Date.now() + 90 * 60e3);
+  const closingSlot = [{ id: 'later', days: [weekday], start: '00:00', end: `${pad(closing.getHours())}:${pad(closing.getMinutes())}`, temperature: 21.5 }];
+  const closed = build({ config: { layout: 'compact' }, programState: program(closingSlot, { next_change: closing.toISOString() }) });
+  assert.match(closed.shadow.textContent, new RegExp(`Next ${pad(closing.getHours())}:${pad(closing.getMinutes())}(?! ·)`));
 });
 
 test('the editor stops adding slots at the backend cap', () => {

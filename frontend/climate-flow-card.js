@@ -12,12 +12,13 @@ import {
 import {
   numeric, effectiveStep, scheduleDraft, seedRange, draftSlotPayload, validateScheduleDraft, targetModel,
   clampTarget, temperaturePayload, hvacToggleMode, valid, normalizeLayout, CARD_SURFACES, normalizeAccentColor,
-  normalizeSurface, onAccentColor, CARD_ACTIONS, normalizeCardAction, modeAccentColor, mainTemperatureKind,
-  heroTemperaturePlan, HAPTIC_STYLES, normalizeHapticStyle, fireHaptic, normalizeAnimationDuration,
+  normalizeSurface, onAccentColor, CARD_LANGUAGES, CARD_ACTIONS, normalizeCardAction, modeAccentColor,
+  mainTemperatureKind, heroTemperaturePlan, HAPTIC_STYLES, normalizeHapticStyle, fireHaptic, normalizeAnimationDuration,
   COMMIT_DEBOUNCE_MS, COMMIT_RETRY_MS, COMMIT_RETRIES, DRAG_THRESHOLD_PX, dragStepValue,
   DIAL_DRAG_THRESHOLD_PX, dialFraction, dialPoint, dialValueFromPointer, dialBoundValue, dialArc,
   isClimateActive, isClimateHeating, isScheduleEnabled, awayTemperaturePayload, climateStatusKey,
-  pickEntityTimestamp, formatNumber, formatRelativeTime, relativeRefreshDelay, pillStatusParts,
+  pickEntityTimestamp, formatNumber, formatRelativeTime, relativeRefreshDelay, pillStatusParts, nextChangeInfo,
+  auxiliaryClimateControls,
   currentTemperatureDisplay, modes, manualOverrideServicePayload, overrideDurationChoices,
   formatOverrideExpiry, overrideFocusSelector, pauseServicePayload, pauseDurationChoices, activePause,
   schedulableModes, defaultCardConfig, getEntitySuggestion, AUXILIARY_ENTITY_DOMAINS, entityMatchesDomains,
@@ -29,11 +30,11 @@ import {
 } from './lib/styles.js';
 
 export {
-  cardLanguage, cardStrings, errorLabel, fieldLabel, modeLabel, resolveLanguage, statusLabel,
+  cardLanguage, cardStrings, errorLabel, fieldLabel, modeLabel, resolveLanguage, statusLabel, STRINGS,
 } from './lib/strings.js';
 
 export {
-  ANIMATION_DURATION_DEFAULT, CARD_ACTIONS, CARD_OPTION_DEFAULTS, CARD_SURFACES, COMMIT_DEBOUNCE_MS,
+  ANIMATION_DURATION_DEFAULT, CARD_ACTIONS, CARD_LANGUAGES, CARD_OPTION_DEFAULTS, CARD_SURFACES, COMMIT_DEBOUNCE_MS,
   COMMIT_RETRIES, COMMIT_RETRY_MS, DIAL_DRAG_THRESHOLD_PX, DIAL_RADIUS, DIAL_SIZE, DIAL_START_ANGLE, DIAL_SWEEP,
   DRAG_STEP_PX, DRAG_THRESHOLD_PX, HAPTIC_PATTERNS, HAPTIC_STYLES, MODE_ACCENTS, PAUSE_DURATIONS, activePause,
   awayTemperaturePayload, cardDefault, clampTarget, climateStatusKey, configSchema, configSchemaFields,
@@ -45,6 +46,7 @@ export {
   normalizeCardAction, normalizeHapticStyle, normalizeLayout, normalizeSurface, numeric, onAccentColor,
   overrideDurationChoices,
   overrideFocusSelector, pauseDurationChoices, pauseServicePayload, pickEntityTimestamp, pillStatusParts,
+  nextChangeInfo, auxiliaryClimateControls,
   relativeRefreshDelay, sameCardConfig, schedulableModes, scheduleDraft, seedRange, stripCardDefaults, targetModel,
   temperaturePayload, validateScheduleDraft, vibrateSupported, MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots,
 } from './lib/model.js';
@@ -113,12 +115,26 @@ export class ClimateFlowCardEditor extends HTMLElementBase {
     }
     try { return globalThis.document?.querySelector?.('hui-dialog-edit-card') || null; } catch { return null; }
   }
+  _applyEditorChrome() {
+    // The editor is its own element: it does not inherit the card's variables,
+    // and without them the pressed segments fall back to the theme primary with
+    // white text (2.6:1).
+    const style = this.style;
+    if (!style) return;
+    const accent = normalizeAccentColor(this._value('accent_color'));
+    if (accent) style.setProperty('--climate-flow-accent-color', accent);
+    else style.removeProperty('--climate-flow-accent-color');
+    const onAccent = onAccentColor(accent) || onAccentColor('#03a9f4');
+    style.setProperty('--cf-on-accent', onAccent);
+    style.setProperty('--cf-muted-text', 'color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color))');
+  }
   _render() {
     if (!this.attachShadow) return;
     if (!this._panel) {
       if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
       this._build();
     }
+    this._applyEditorChrome();
     this._syncFields();
     this._syncPreview();
   }
@@ -394,7 +410,9 @@ export class ClimateFlowCard extends HTMLElementBase {
       if (value !== undefined && value !== null && value !== '' && !CARD_ACTIONS.includes(value)) throw new Error(`${key} must be one of ${CARD_ACTIONS.join(', ')}.`);
     }
     if (config.main_temperature !== undefined && config.main_temperature !== null && config.main_temperature !== '' && !['target', 'current'].includes(config.main_temperature)) throw new Error('main_temperature must be "target" or "current".');
-    if (config.language !== undefined && config.language !== null && config.language !== '' && !['auto', 'en', 'it'].includes(config.language)) throw new Error('language must be "auto", "en" or "it".');
+    if (config.language !== undefined && config.language !== null && config.language !== '' && !['auto', ...CARD_LANGUAGES].includes(config.language)) {
+      throw new Error(`language must be "auto" or one of ${CARD_LANGUAGES.join(', ')}.`);
+    }
     const auxiliaryEntityConfig = {};
     for (const [key, domains] of Object.entries(AUXILIARY_ENTITY_DOMAINS)) {
       const entityId = config[key];
@@ -409,6 +427,7 @@ export class ClimateFlowCard extends HTMLElementBase {
     if (!stepAbsent && (numeric(config.step) === null || numeric(config.step) <= 0)) throw new Error('step must be a number greater than zero.');
     this._stepOverride = stepAbsent ? null : numeric(config.step);
     this.config = { show_state_chip: true, show_current_temperature_chip: true, show_humidity_chip: false,
+      show_next_change: true,
       show_unavailable_badge: true, show_mode_buttons: true, show_step_controls: true, show_schedule_button: true, step: 0.5, ...config, ...auxiliaryEntityConfig,
       // Layout is the normalised value validated above, never the raw input.
       layout };
@@ -617,6 +636,10 @@ export class ClimateFlowCard extends HTMLElementBase {
     const hostStyle = this.style;
     if (onAccent) hostStyle?.setProperty('--cf-on-accent', onAccent);
     else hostStyle?.removeProperty('--cf-on-accent');
+    // The theme's secondary text is 4.5:1 on white and 3.8:1 on the secondary
+    // background, and the card paints both. Pulling it a fifth of the way to the
+    // primary text keeps it quiet and above 4.5:1 on every surface it uses.
+    hostStyle?.setProperty('--cf-muted-text', 'color-mix(in srgb, var(--secondary-text-color) 70%, var(--primary-text-color))');
     card.dataset.surface = normalizeSurface(this.config?.surface);
     card.dataset.motion = this.config?.animations === false ? 'off' : 'on';
     card.style.setProperty('--cf-motion', `${normalizeAnimationDuration(this.config?.animation_duration)}ms`);
@@ -665,19 +688,19 @@ export class ClimateFlowCard extends HTMLElementBase {
        ha-card[data-surface="blend"]{--climate-flow-pill-background:transparent;background:var(--climate-flow-pill-background);border-color:transparent;box-shadow:none}
        .pill{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"identity current schedule" "controls controls controls";align-items:center;gap:7px;min-width:0}
        .identity{grid-area:identity;display:flex;align-items:center;gap:8px;min-width:0}
-      .icon{width:38px;height:38px;flex:0 0 38px;border-radius:50%;display:grid;place-items:center;background:var(--secondary-background-color);color:var(--secondary-text-color);border:1px solid var(--divider-color)}
+      .icon{width:38px;height:38px;flex:0 0 38px;border-radius:50%;display:grid;place-items:center;background:var(--secondary-background-color);color:var(--cf-muted-text,var(--secondary-text-color));border:1px solid var(--divider-color)}
       .icon[data-active="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--cf-on-accent,var(--text-primary-color,#fff));border-color:transparent}
       .icon ha-icon{--mdc-icon-size:21px}
       .icon img{width:100%;height:100%;object-fit:cover;border-radius:50%}.icon ha-icon[hidden]{display:none}
        .meta{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px;overflow:hidden}
        .title{font-size:15px;line-height:1.2;font-weight:600;letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        .status{font-size:12px;line-height:1.25;color:var(--secondary-text-color);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .status{font-size:12px;line-height:1.25;color:var(--cf-muted-text,var(--secondary-text-color));min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .status[data-show-state-indicator="true"]::before{content:'';display:inline-block;width:7px;height:7px;margin:0 6px 1px 1px;border-radius:50%;background:var(--secondary-text-color);vertical-align:middle}
         .status[data-climate-state="active"][data-show-state-indicator="true"]::before{background:var(--cf-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--cf-accent) 15%,transparent)}
         .status[data-climate-state="unavailable"]{color:var(--error-color)}.status[data-climate-state="unavailable"]::before{background:var(--error-color)}
        .status-line{display:flex;min-width:0;gap:0;white-space:nowrap;overflow:hidden}
        .status-line span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-       .status-line span+span:before{content:' · ';white-space:pre;color:var(--secondary-text-color)}
+       .status-line span+span:before{content:' · ';white-space:pre;color:var(--cf-muted-text,var(--secondary-text-color))}
        .status-line .relative{flex:0 0 auto;overflow:visible}.override-badge{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--primary-color);font-weight:600}
        .current{grid-area:current;flex:0 1 auto;display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:none;font-size:12px;font-weight:600;padding:7px 9px;border-radius:999px;background:var(--secondary-background-color);color:var(--primary-text-color);white-space:nowrap;font-variant-numeric:tabular-nums}
       .current[data-active="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--cf-on-accent,var(--text-primary-color,#fff))}
@@ -736,6 +759,10 @@ export class ClimateFlowCard extends HTMLElementBase {
       else statusEl.hidden = true;
     } else {
       const parts = pillStatusParts({ statusText, humidityValue, relativeText, showStateChip: c.show_state_chip, showHumidityChip: c.show_humidity_chip, locale });
+      if (c.show_next_change) {
+        const next = this._nextChangeText(t, unit);
+        if (next) parts.push(next);
+      }
        if (parts.length) {
          const statusLine = document.createElement('span'); statusLine.className = 'status-line';
          parts.forEach((part) => { const item = document.createElement('span'); item.textContent = part; if (part === relativeText && c.show_state_chip) item.className = 'relative'; statusLine.append(item); });
@@ -848,9 +875,9 @@ export class ClimateFlowCard extends HTMLElementBase {
         .body::-webkit-scrollbar{height:4px}.body::-webkit-scrollbar-track{background:transparent}.body::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--secondary-text-color) 42%,transparent);border-radius:999px}
        .icon{width:34px;height:34px;flex:0 0 34px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--cf-accent) 16%,transparent);color:var(--cf-accent);border:1px solid color-mix(in srgb,var(--cf-accent) 32%,transparent)}
       .icon[data-active="true"]{background:var(--cf-accent);color:var(--cf-on-accent,var(--text-primary-color,#fff));border-color:transparent;box-shadow:0 0 0 4px color-mix(in srgb,var(--cf-accent) 20%,transparent)}
-       .icon ha-icon{--mdc-icon-size:19px}.icon img{width:100%;height:100%;object-fit:cover;border-radius:50%}.icon ha-icon[hidden]{display:none}.title{font-size:15px;font-weight:600;letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.chips{display:flex;gap:5px;flex:0 1 auto;min-width:0;overflow:hidden}.chip{font-size:11px;font-weight:600;padding:4px 7px;border-radius:999px;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:74px;flex:0 1 auto;border:1px solid transparent}
+       .icon ha-icon{--mdc-icon-size:19px}.icon img{width:100%;height:100%;object-fit:cover;border-radius:50%}.icon ha-icon[hidden]{display:none}.title{font-size:15px;font-weight:600;letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.chips{display:flex;gap:5px;flex:0 1 auto;min-width:0;overflow:hidden}.chip{font-size:11px;font-weight:600;padding:4px 7px;border-radius:999px;background:var(--secondary-background-color);color:var(--cf-muted-text,var(--secondary-text-color));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:74px;flex:0 1 auto;border:1px solid transparent}
       .chip.state{background:color-mix(in srgb,var(--cf-accent) 15%,transparent);color:var(--cf-accent);border-color:color-mix(in srgb,var(--cf-accent) 30%,transparent)}
-        .target{font-size:27px;line-height:1.05;color:var(--primary-text-color);font-weight:700;letter-spacing:-.03em;flex:0 0 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:3px;touch-action:pan-y}.target strong{font:inherit}.target .unit{font-size:13px;font-weight:600;letter-spacing:0;color:var(--secondary-text-color)}
+        .target{font-size:27px;line-height:1.05;color:var(--primary-text-color);font-weight:700;letter-spacing:-.03em;flex:0 0 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:3px;touch-action:pan-y}.target strong{font:inherit}.target .unit{font-size:13px;font-weight:600;letter-spacing:0;color:var(--cf-muted-text,var(--secondary-text-color))}
       [role="slider"]{cursor:ew-resize}
       @keyframes cf-bump{0%{transform:translateY(3px) scale(.95);opacity:.6}60%{transform:translateY(-1px) scale(1.01);opacity:1}100%{transform:none;opacity:1}}
       .bump{animation:cf-bump var(--cf-motion,220ms) cubic-bezier(.2,.7,.3,1)}
@@ -864,7 +891,7 @@ export class ClimateFlowCard extends HTMLElementBase {
        .body button{padding:6px 8px;flex:0 0 auto;border-radius:999px;background:var(--secondary-background-color);border:1px solid var(--divider-color);font:inherit;font-size:13px;font-weight:600;white-space:nowrap}.body button[data-delta]{display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:12px;border:1px solid color-mix(in srgb,var(--cf-accent) 28%,var(--divider-color));background:linear-gradient(180deg,color-mix(in srgb,var(--cf-accent) 12%,var(--secondary-background-color)),var(--secondary-background-color));color:var(--cf-accent);font-size:18px;font-weight:700;line-height:1;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary-color,#fff) 12%,transparent),0 2px 6px rgba(0,0,0,.14);transition:background-color .16s,border-color .16s,box-shadow .16s}.body button[data-delta]:hover{background:color-mix(in srgb,var(--cf-accent) 20%,var(--secondary-background-color));border-color:color-mix(in srgb,var(--cf-accent) 55%,var(--divider-color));box-shadow:0 4px 10px color-mix(in srgb,var(--cf-accent) 20%,transparent)}
        .body select{flex:0 0 auto;width:auto;min-width:68px;max-width:112px;overflow:hidden;text-overflow:ellipsis;font:inherit;font-size:12px;font-weight:600;color:color-mix(in srgb,var(--cf-accent) 42%,var(--primary-text-color));background:color-mix(in srgb,var(--cf-accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--cf-accent) 30%,transparent);border-radius:12px;padding:7px 8px;cursor:pointer}
         button{font:inherit;color:var(--primary-text-color);background:var(--secondary-background-color);border:0;border-radius:999px;padding:6px 9px;cursor:pointer}.head .actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}.head .schedule,.head .auxiliary{display:grid;place-items:center;flex:0 0 auto;padding:6px 8px}.head .schedule[data-active="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--cf-on-accent,var(--text-primary-color,#fff))}.head .schedule ha-icon,.head .auxiliary ha-icon{--mdc-icon-size:18px;display:block}button:focus-visible,input:focus-visible{outline:2px solid var(--cf-accent);outline-offset:2px}.selected{background:var(--cf-accent);color:var(--cf-on-accent,var(--text-primary-color,#fff))}
-      select:focus-visible{outline:2px solid var(--cf-accent);outline-offset:2px}.badge{color:var(--error-color);font-size:11px;white-space:nowrap;flex:0 0 auto}.empty{color:var(--secondary-text-color);overflow:hidden;text-overflow:ellipsis}
+      select:focus-visible{outline:2px solid var(--cf-accent);outline-offset:2px}.badge{color:var(--error-color);font-size:11px;white-space:nowrap;flex:0 0 auto}.empty{color:var(--cf-muted-text,var(--secondary-text-color));overflow:hidden;text-overflow:ellipsis}
          @container climate-flow-card (max-width:320px){ha-card{padding:10px 9px}.head,.body{gap:5px}.icon{width:32px;height:32px;flex-basis:32px}.icon ha-icon{--mdc-icon-size:18px}.chips{gap:4px}.chip{max-width:64px;padding:4px 6px}.target{font-size:25px}.body button[data-delta]{width:32px;height:32px}.body select{min-width:62px;max-width:98px}}
          @container climate-flow-card (min-width:421px){ha-card{padding:14px 16px;gap:12px}.head,.body{gap:10px}.body{gap:8px}.icon{width:36px;height:36px;flex-basis:36px}.icon ha-icon{--mdc-icon-size:20px}.chips{gap:6px}.chip{max-width:110px;padding:5px 9px}.target{font-size:34px}.target .unit{font-size:14px}.body button{padding:7px 11px}.body button[data-delta]{width:38px;height:38px;font-size:19px;border-radius:13px}.body select{min-width:78px;max-width:130px;padding:8px 10px;font-size:13px}.head .schedule,.head .auxiliary{padding:8px 10px}}
          ${HEATING_INDICATOR_CSS}
@@ -891,6 +918,7 @@ export class ClimateFlowCard extends HTMLElementBase {
     addChip(c.show_state_chip && !unavailable, this._statusDisplay(e, t), 'state');
     addChip(c.show_current_temperature_chip && !unavailable, plan.chip === 'target' ? (hasTarget ? (model.dual ? `${model.low}–${model.high}${unit}` : `${target}${unit}`) : '') : (currentValue !== null ? `${currentValue}${unit}` : ''));
     addChip(c.show_humidity_chip && !unavailable, numeric(a.current_humidity) !== null ? `${numeric(a.current_humidity)}%` : '');
+    addChip(c.show_next_change && !unavailable, this._nextChangeText(t, unit), 'next');
     if (c.show_unavailable_badge && unavailable) { const b=document.createElement('span'); b.className='badge'; b.textContent=t.unavailable; chips.append(b); }
     const schedule = root.querySelector('.schedule');
     schedule.setAttribute('aria-label', t.openSchedule);
@@ -1032,7 +1060,7 @@ export class ClimateFlowCard extends HTMLElementBase {
       .icon[data-active="true"]{background:var(--cf-accent);color:var(--cf-on-accent,var(--text-primary-color,#fff));border-color:transparent;box-shadow:0 0 0 4px color-mix(in srgb,var(--cf-accent) 20%,transparent)}
       .icon ha-icon{--mdc-icon-size:19px}.icon img{width:100%;height:100%;object-fit:cover;border-radius:50%}.icon ha-icon[hidden]{display:none}
       .title{font-size:15px;font-weight:600;letter-spacing:-.01em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-      .chips{display:flex;gap:6px;flex:0 1 auto;min-width:0;overflow:hidden}.chip{font-size:11px;font-weight:600;padding:5px 9px;border-radius:999px;background:var(--secondary-background-color);color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;flex:0 1 auto;border:1px solid transparent}
+      .chips{display:flex;gap:6px;flex:0 1 auto;min-width:0;overflow:hidden}.chip{font-size:11px;font-weight:600;padding:5px 9px;border-radius:999px;background:var(--secondary-background-color);color:var(--cf-muted-text,var(--secondary-text-color));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;flex:0 1 auto;border:1px solid transparent}
        .chip.state{background:color-mix(in srgb,var(--cf-accent) 15%,transparent);color:var(--cf-accent);border-color:color-mix(in srgb,var(--cf-accent) 30%,transparent)}
         .actions{display:flex;align-items:center;gap:5px;flex:0 0 auto}.schedule,.auxiliary{display:grid;place-items:center;flex:0 0 auto;padding:6px 8px;border:0;border-radius:999px;background:var(--secondary-background-color);color:var(--primary-text-color);cursor:pointer}
        .schedule[data-active="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--cf-on-accent,var(--text-primary-color,#fff))}.schedule ha-icon,.auxiliary ha-icon{--mdc-icon-size:18px;display:block}.schedule:focus-visible,.auxiliary:focus-visible{outline:2px solid var(--cf-accent);outline-offset:2px}
@@ -1043,13 +1071,13 @@ export class ClimateFlowCard extends HTMLElementBase {
       .thumb{fill:var(--text-primary-color,#fff);stroke:var(--cf-accent);stroke-width:4}
       .center{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:2px;pointer-events:none;text-align:center}
        .hero{display:flex;align-items:baseline;justify-content:center;gap:3px;font-size:30px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.05}
-       .hero strong{font:inherit}.hero .unit{font-size:14px;font-weight:600;letter-spacing:0;color:var(--secondary-text-color)}
-       .sub{font-size:11px;color:var(--secondary-text-color);white-space:nowrap}
+       .hero strong{font:inherit}.hero .unit{font-size:14px;font-weight:600;letter-spacing:0;color:var(--cf-muted-text,var(--secondary-text-color))}
+       .sub{font-size:11px;color:var(--cf-muted-text,var(--secondary-text-color));white-space:nowrap}
        .row{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;min-width:0;white-space:normal;overflow:visible}
        .row button{padding:6px 9px;border-radius:999px;background:var(--secondary-background-color);border:1px solid var(--divider-color);font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}.row button[data-delta]{display:grid;place-items:center;width:34px;height:34px;padding:0;border-radius:12px;border:1px solid color-mix(in srgb,var(--cf-accent) 28%,var(--divider-color));background:linear-gradient(180deg,color-mix(in srgb,var(--cf-accent) 12%,var(--secondary-background-color)),var(--secondary-background-color));color:var(--cf-accent);font-size:18px;font-weight:700;line-height:1;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary-color,#fff) 12%,transparent),0 2px 6px rgba(0,0,0,.14);transition:background-color .16s,border-color .16s,box-shadow .16s}.row button[data-delta]:hover{background:color-mix(in srgb,var(--cf-accent) 20%,var(--secondary-background-color));border-color:color-mix(in srgb,var(--cf-accent) 55%,var(--divider-color));box-shadow:0 4px 10px color-mix(in srgb,var(--cf-accent) 20%,transparent)}
        .row select{flex:0 0 auto;min-width:68px;max-width:112px;overflow:hidden;text-overflow:ellipsis;font:inherit;font-size:12px;font-weight:600;color:color-mix(in srgb,var(--cf-accent) 42%,var(--primary-text-color));background:color-mix(in srgb,var(--cf-accent) 12%,transparent);border:1px solid color-mix(in srgb,var(--cf-accent) 30%,transparent);border-radius:12px;padding:7px 8px;cursor:pointer}
       button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cf-accent);outline-offset:2px}
-      .badge{color:var(--error-color);font-size:11px;white-space:nowrap}.empty{color:var(--secondary-text-color);font-size:13px;text-align:center}
+      .badge{color:var(--error-color);font-size:11px;white-space:nowrap}.empty{color:var(--cf-muted-text,var(--secondary-text-color));font-size:13px;text-align:center}
       @keyframes cf-bump{0%{transform:translateY(3px) scale(.95);opacity:.6}60%{transform:translateY(-1px) scale(1.01);opacity:1}100%{transform:none;opacity:1}}
       .bump{animation:cf-bump var(--cf-motion,220ms) cubic-bezier(.2,.7,.3,1)}
       [data-motion="off"] *{animation:none!important;transition:none!important}
@@ -1080,6 +1108,7 @@ export class ClimateFlowCard extends HTMLElementBase {
     const addChip = (show, text, modifier = '') => { if (show && text) { const span = document.createElement('span'); span.className = modifier ? `chip ${modifier}` : 'chip'; span.textContent = String(text); chips.append(span); } };
     addChip(c.show_state_chip && !unavailable, this._statusDisplay(e, t), 'state');
     addChip(c.show_humidity_chip && !unavailable, numeric(a.current_humidity) !== null ? `${numeric(a.current_humidity)}%` : '');
+    addChip(c.show_next_change && !unavailable, this._nextChangeText(t, unit), 'next');
     if (c.show_unavailable_badge && unavailable) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = t.unavailable; chips.append(b); }
     const schedule = root.querySelector('.schedule');
     schedule.setAttribute('aria-label', t.openSchedule);
@@ -1175,8 +1204,24 @@ export class ClimateFlowCard extends HTMLElementBase {
     const attributes = this._scheduleSensor()?.attributes;
     return attributes?.climate_entity === this.config.entity ? attributes : null;
   }
+  _nextChangeText(t, unit) {
+    // "Next 18:00 · 20.5°": the sensor already publishes the boundary, so the
+    // most common question ("when does it change?") needs no tap. A program
+    // that only ends a slot carries no target, and a disabled one none at all.
+    const info = nextChangeInfo(this._scheduleProgram());
+    if (!info) return '';
+    const range = info.low !== null && info.high !== null;
+    const target = range
+      ? `${info.low}–${info.high}${unit}`
+      : info.temperature !== null ? `${info.temperature}${unit}` : '';
+    return t.nextChangeAt(info.time, target);
+  }
+  _auxiliaryAvailable() {
+    return hasConfiguredAuxiliaryEntities(this.config)
+      || auxiliaryClimateControls(this._hass?.states?.[this.config?.entity]).length > 0;
+  }
   _addAuxiliaryButton(container) {
-    if (!container || !hasConfiguredAuxiliaryEntities(this.config)) return;
+    if (!container || !this._auxiliaryAvailable()) return;
     const t = this._strings();
     const button = document.createElement('button');
     button.type = 'button';
@@ -1191,7 +1236,7 @@ export class ClimateFlowCard extends HTMLElementBase {
     container.append(button);
   }
   _openAuxiliary() {
-    if (!hasConfiguredAuxiliaryEntities(this.config)) return;
+    if (!this._auxiliaryAvailable()) return;
     this._auxiliaryOpen = true;
     this._renderAuxiliaryDialog();
   }
@@ -1241,6 +1286,14 @@ export class ClimateFlowCard extends HTMLElementBase {
         }
         control.disabled = !entity || entity.state === 'unavailable' || !values.length;
         if (control !== active) control.value = values.includes(String(entity?.state)) ? String(entity.state) : '';
+      } else if (control.dataset.auxKind === 'climate') {
+        const climate = this._hass?.states?.[this.config?.entity];
+        const list = control.dataset.auxList;
+        const attribute = control.dataset.auxAttribute;
+        const modes = Array.isArray(climate?.attributes?.[list]) ? climate.attributes[list].map(String) : [];
+        control.disabled = !climate || climate.state === 'unavailable' || !modes.length;
+        const value = climate?.attributes?.[attribute];
+        if (control !== active && modes.includes(String(value))) control.value = String(value);
       } else if (control.dataset.auxKind === 'switch') {
         control.disabled = !entity || !['on', 'off'].includes(entity.state);
         if (control !== active) control.checked = entity?.state === 'on';
@@ -1263,11 +1316,11 @@ export class ClimateFlowCard extends HTMLElementBase {
       .aux-close{display:grid;place-items:center;width:38px;height:38px;border:1px solid var(--divider-color);border-radius:12px;background:var(--secondary-background-color);color:var(--primary-text-color)}
       .aux-close ha-icon{--mdc-icon-size:20px}
       .aux-body{display:flex;flex-direction:column;gap:10px;padding:16px 20px 20px}
-      .aux-hint{margin:0 0 2px;color:var(--secondary-text-color);font-size:12px;line-height:1.45}
+      .aux-hint{margin:0 0 2px;color:var(--cf-muted-text,var(--secondary-text-color));font-size:12px;line-height:1.45}
       .aux-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,180px);align-items:center;gap:12px;padding:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--secondary-background-color)}
       .aux-labels{display:flex;flex-direction:column;gap:3px;min-width:0}
       .aux-label{font-size:14px;font-weight:650}
-      .aux-entity{overflow:hidden;color:var(--secondary-text-color);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+      .aux-entity{overflow:hidden;color:var(--cf-muted-text,var(--secondary-text-color));font-size:11px;text-overflow:ellipsis;white-space:nowrap}
       .aux-row input[type=number],.aux-row select{box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color,var(--ha-card-background));color:var(--primary-text-color);font:inherit;font-variant-numeric:tabular-nums}
       .aux-row input[type=checkbox]{width:42px;height:24px;justify-self:end;accent-color:var(--climate-flow-accent-color,var(--primary-color))}
       .aux-row :focus-visible,.aux-close:focus-visible{outline:2px solid var(--climate-flow-accent-color,var(--primary-color));outline-offset:2px}
@@ -1328,6 +1381,39 @@ export class ClimateFlowCard extends HTMLElementBase {
       row.append(labels, control);
       body.insertBefore(row, dialog.querySelector('.aux-error'));
     }
+    // The climate entity's own fan and swing modes come first: they describe the
+    // thermostat this card drives, not an auxiliary device.
+    for (const control of auxiliaryClimateControls(this._hass?.states?.[this.config.entity])) {
+      const row = document.createElement('div');
+      row.className = 'aux-row';
+      const labels = document.createElement('div');
+      labels.className = 'aux-labels';
+      const label = document.createElement('span');
+      label.className = 'aux-label';
+      label.textContent = t[control.key];
+      labels.append(label);
+      const select = document.createElement('select');
+      select.dataset.auxKey = control.key;
+      select.dataset.auxKind = 'climate';
+      select.dataset.auxList = control.list;
+      select.dataset.auxAttribute = control.attribute;
+      select.dataset.auxService = control.service;
+      select.setAttribute('aria-label', t[control.key]);
+      for (const mode of control.modes) {
+        const option = document.createElement('option');
+        option.value = mode;
+        option.textContent = modeLabel(mode, t);
+        select.append(option);
+      }
+      select.addEventListener('change', () => {
+        const current = this._hass?.states?.[this.config.entity];
+        const modes = current?.attributes?.[control.list];
+        if (!Array.isArray(modes) || !modes.map(String).includes(select.value)) return;
+        this._service('climate', control.service, { entity_id: this.config.entity, [control.attribute]: select.value });
+      });
+      row.append(labels, select);
+      body.insertBefore(row, dialog.querySelector('.aux-error'));
+    }
     dialog.querySelector('.aux-close').addEventListener('click', () => this._closeAuxiliary(dialog));
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); this._closeAuxiliary(dialog); });
     dialog.addEventListener('click', (event) => { if (event.target === dialog) this._closeAuxiliary(dialog); });
@@ -1344,6 +1430,10 @@ export class ClimateFlowCard extends HTMLElementBase {
     if (dialog?.open) dialog.close();
     dialog?.remove();
     this._render();
+    // A dialog hands the focus back to what opened it: after an Escape it would
+    // otherwise sit on the body, and the next Tab restarts from the top of the
+    // dashboard instead of the calendar button the user just used.
+    this.shadowRoot?.querySelector?.('.schedule')?.focus?.();
   }
   _scheduleDialogStyle() {
     return `<style>
@@ -1355,13 +1445,13 @@ export class ClimateFlowCard extends HTMLElementBase {
       .dlg-head .dlg-icon ha-icon{--mdc-icon-size:23px;display:block}
       .dlg-head .dlg-titles{flex:1 1 auto;min-width:0}
       .dlg-head h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-.025em;line-height:1.2}
-      .dlg-head .dlg-sub{display:inline-block;max-width:100%;margin-top:4px;font-size:12px;font-weight:500;color:var(--secondary-text-color);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .dlg-head .close{flex:0 0 auto;display:grid;place-items:center;width:40px;height:40px;border-radius:13px;border:1px solid color-mix(in srgb,var(--divider-color) 80%,transparent);background:var(--secondary-background-color);color:var(--secondary-text-color);cursor:pointer;transition:background-color .16s,color .16s,border-color .16s}
+      .dlg-head .dlg-sub{display:inline-block;max-width:100%;margin-top:4px;font-size:12px;font-weight:500;color:var(--cf-muted-text,var(--secondary-text-color));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .dlg-head .close{flex:0 0 auto;display:grid;place-items:center;width:40px;height:40px;border-radius:13px;border:1px solid color-mix(in srgb,var(--divider-color) 80%,transparent);background:var(--secondary-background-color);color:var(--cf-muted-text,var(--secondary-text-color));cursor:pointer;transition:background-color .16s,color .16s,border-color .16s}
       .dlg-head .close:hover{background:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 10%,var(--secondary-background-color));border-color:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 32%,var(--divider-color));color:var(--primary-text-color)}
       .dlg-head .close ha-icon{--mdc-icon-size:19px;display:block}
       .dlg-head .close:focus-visible{outline:2px solid var(--climate-flow-accent-color,var(--primary-color));outline-offset:2px}
       .dlg-body{display:flex;flex-direction:column;gap:14px;padding:18px 24px 22px}
-      .statusline{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;min-height:48px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 18%,var(--divider-color));border-radius:16px;background:linear-gradient(110deg,color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 8%,var(--secondary-background-color)),var(--secondary-background-color) 72%);font-size:12px;color:var(--secondary-text-color);margin:0}
+      .statusline{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;min-height:48px;padding:10px 14px;border:1px solid color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 18%,var(--divider-color));border-radius:16px;background:linear-gradient(110deg,color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 8%,var(--secondary-background-color)),var(--secondary-background-color) 72%);font-size:12px;color:var(--cf-muted-text,var(--secondary-text-color));margin:0}
       .statusline>span:first-child{font-weight:600}
       .statusline>span:not(:first-child){display:inline-flex;align-items:center;min-height:27px;padding:4px 9px;border:1px solid color-mix(in srgb,var(--divider-color) 75%,transparent);border-radius:999px;background:var(--card-background-color,var(--ha-card-background));color:var(--primary-text-color);font-size:11px;font-weight:600}
       .statusline .chip{margin-left:auto}
@@ -1378,8 +1468,8 @@ export class ClimateFlowCard extends HTMLElementBase {
       .switch input:focus-visible{outline:2px solid var(--climate-flow-accent-color,var(--primary-color));outline-offset:3px}
       .field.mode{min-width:0;margin:0;padding:13px;border:1px solid color-mix(in srgb,var(--divider-color) 82%,transparent);border-radius:15px;background:var(--secondary-background-color)}
       .field.mode.hvac{display:block}
-      .field.hvac>label{display:grid;gap:8px;width:100%;font-size:10px;font-weight:700;letter-spacing:.075em;text-transform:uppercase;color:var(--secondary-text-color)}
-      .field.hvac .field-caption{font-size:10px;font-weight:700;letter-spacing:.075em;text-transform:uppercase;color:var(--secondary-text-color)}
+      .field.hvac>label{display:grid;gap:8px;width:100%;font-size:10px;font-weight:700;letter-spacing:.075em;text-transform:uppercase;color:var(--cf-muted-text,var(--secondary-text-color))}
+      .field.hvac .field-caption{font-size:10px;font-weight:700;letter-spacing:.075em;text-transform:uppercase;color:var(--cf-muted-text,var(--secondary-text-color))}
       .field.hvac select{width:100%;min-height:42px;padding:8px 11px;border-radius:11px;background:var(--card-background-color,var(--ha-card-background));font-size:13px;font-weight:600}
       .field.outside{min-width:0;margin:0}
       .slot{position:relative;overflow:hidden;border:1px solid color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 17%,var(--divider-color));border-radius:18px;padding:16px;margin:0;background:linear-gradient(145deg,color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 3%,var(--secondary-background-color)),var(--secondary-background-color) 58%);box-shadow:0 5px 16px rgba(0,0,0,.08);transition:border-color .18s,box-shadow .18s}
@@ -1392,29 +1482,29 @@ export class ClimateFlowCard extends HTMLElementBase {
       .days{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 13px}
       .days label{position:relative;cursor:pointer}
       .days input{position:absolute;opacity:0;width:1px;height:1px;margin:0;inset:auto}
-      .days .day{display:grid;place-items:center;min-width:38px;height:34px;padding:0 7px;border:1px solid color-mix(in srgb,var(--divider-color) 82%,transparent);border-radius:999px;background:var(--card-background-color,var(--ha-card-background));font-size:11px;font-weight:650;color:var(--secondary-text-color);transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+      .days .day{display:grid;place-items:center;min-width:38px;height:34px;padding:0 7px;border:1px solid color-mix(in srgb,var(--divider-color) 82%,transparent);border-radius:999px;background:var(--card-background-color,var(--ha-card-background));font-size:11px;font-weight:650;color:var(--cf-muted-text,var(--secondary-text-color));transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
       .days input:checked~.day{background:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 15%,var(--card-background-color,var(--ha-card-background)));border-color:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 34%,var(--divider-color));color:var(--climate-flow-accent-color,var(--primary-color));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary-color,#fff) 10%,transparent)}
       .days label:hover .day{border-color:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 46%,var(--divider-color));color:var(--climate-flow-accent-color,var(--primary-color))}
       .days input:focus-visible~.day{outline:2px solid var(--climate-flow-accent-color,var(--primary-color));outline-offset:2px}
       .slot .range-toggle{position:relative;flex:0 0 auto;cursor:pointer;display:flex;align-items:center}
       .slot .range-toggle input{position:absolute;opacity:0;width:1px;height:1px;margin:0;inset:auto}
-      .slot .range-toggle .day{display:grid;place-items:center;height:32px;padding:0 11px;border-radius:999px;background:var(--card-background-color,var(--ha-card-background));border:1px solid color-mix(in srgb,var(--divider-color) 82%,transparent);font-size:11px;font-weight:650;color:var(--secondary-text-color);transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
+      .slot .range-toggle .day{display:grid;place-items:center;height:32px;padding:0 11px;border-radius:999px;background:var(--card-background-color,var(--ha-card-background));border:1px solid color-mix(in srgb,var(--divider-color) 82%,transparent);font-size:11px;font-weight:650;color:var(--cf-muted-text,var(--secondary-text-color));transition:background .15s,color .15s,border-color .15s,box-shadow .15s}
       .slot .range-toggle input:checked~.day{background:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 15%,var(--card-background-color,var(--ha-card-background)));color:var(--climate-flow-accent-color,var(--primary-color));border-color:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 34%,var(--divider-color))}
       .slot .range-toggle:hover .day{border-color:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 46%,var(--divider-color))}
       .slot .range-toggle input:focus-visible~.day{outline:2px solid var(--climate-flow-accent-color,var(--primary-color));outline-offset:2px}
       .field{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-      .field label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--secondary-text-color)}
+      .field label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--cf-muted-text,var(--secondary-text-color))}
       .field input{box-sizing:border-box;font:inherit;font-size:14px;color:var(--primary-text-color);background:var(--card-background-color,var(--ha-card-background));border:1px solid color-mix(in srgb,var(--divider-color) 82%,transparent);border-radius:11px;padding:8px 10px;transition:border-color .16s,box-shadow .16s}
       .field input:focus-visible{outline:2px solid var(--climate-flow-accent-color,var(--primary-color));outline-offset:2px;border-color:transparent}
       .field .temperature-field{box-sizing:border-box;display:flex;flex:1 1 136px;flex-direction:column;align-items:stretch;gap:7px;min-width:132px;max-width:190px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 24%,var(--divider-color));border-radius:14px;background:linear-gradient(145deg,color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 7%,var(--secondary-background-color)),var(--secondary-background-color));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary-color,#fff) 10%,transparent),0 2px 7px rgba(0,0,0,.08);color:var(--primary-text-color);transition:border-color .16s,box-shadow .16s}
-      .temperature-caption{font-size:10px;font-weight:700;letter-spacing:.075em;text-transform:uppercase;color:var(--secondary-text-color);line-height:1.2}
+      .temperature-caption{font-size:10px;font-weight:700;letter-spacing:.075em;text-transform:uppercase;color:var(--cf-muted-text,var(--secondary-text-color));line-height:1.2}
       .temperature-value{box-sizing:border-box;display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0;min-height:38px;padding:0 10px;border:1px solid color-mix(in srgb,var(--divider-color) 78%,transparent);border-radius:10px;background:var(--card-background-color,var(--ha-card-background));box-shadow:inset 0 1px 2px rgba(0,0,0,.08);transition:border-color .16s,box-shadow .16s,background-color .16s}
       .temperature-value:focus-within{border-color:var(--climate-flow-accent-color,var(--primary-color));background:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 4%,var(--card-background-color,var(--ha-card-background)));box-shadow:0 0 0 3px color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 16%,transparent),inset 0 1px 2px rgba(0,0,0,.06)}
       .field .temperature-value input{flex:1 1 auto;width:100%;min-width:0;padding:7px 0;border:0;border-radius:0;background:transparent;box-shadow:none;text-align:right;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
       .field .temperature-value input:focus-visible{outline:none;border-color:transparent}
       .temperature-value input[type=number]{appearance:textfield;-moz-appearance:textfield}
       .temperature-value input[type=number]::-webkit-inner-spin-button,.temperature-value input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-      .temperature-unit{flex:0 0 auto;color:var(--secondary-text-color);font-size:12px;font-weight:700;white-space:nowrap}
+      .temperature-unit{flex:0 0 auto;color:var(--cf-muted-text,var(--secondary-text-color));font-size:12px;font-weight:700;white-space:nowrap}
       .temperature-step{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;padding:0;border:1px solid color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 26%,var(--divider-color));border-radius:10px;background:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 9%,var(--card-background-color,var(--ha-card-background)));color:var(--climate-flow-accent-color,var(--primary-color));font:inherit;font-size:18px;font-weight:700;line-height:1;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text-primary-color,#fff) 12%,transparent)}
       .temperature-step:hover:not(:disabled){background:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 18%,var(--card-background-color,var(--ha-card-background)));border-color:color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 48%,var(--divider-color));box-shadow:0 2px 7px color-mix(in srgb,var(--climate-flow-accent-color,var(--primary-color)) 18%,transparent)}
       .temperature-step:disabled{background:var(--secondary-background-color);box-shadow:none}
