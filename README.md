@@ -150,6 +150,7 @@ The card is edited in `frontend/climate-flow-card.js` and served minified from t
 - JavaScript lint: `npm run lint` (defect rules only, configured in `eslint.config.js`)
 - Build the served card: `npm run build`, or verify it: `npm run build:check`
 - Python tests: `python3 -m unittest discover -s tests_backend`
+- Browser checks: `npm run test:e2e` (Playwright + axe). They load the served bundle from `e2e/fixture.html`, which stands in for the Home Assistant theme variables and custom elements, and check the three layouts at 360 and 900 px: nothing overflows, every control is at least 24×24 px, the accessibility audit reports no WCAG 2.1/2.2 A or AA violation in the light and the dark theme, and the screenshots of the run are attached to the report. Pixel baselines are not used: font stacks differ between machines, and a failed comparison would report the font, not the card. The first run needs the browser: `npx playwright install --with-deps chromium`.
 - Python lint: `ruff check custom_components tests_backend` (rules configured in `pyproject.toml`)
 - Real Home Assistant compatibility: install Home Assistant, then run the Python tests; `tests_backend/test_real_homeassistant.py` exercises the real keyed state tracker and the real entity classes instead of the stubs. CI runs this against the minimum supported release (`2025.1.0`) and against the newest one, the second as a non-blocking canary so an upstream change is visible before it reaches a user's log.
 

@@ -60,6 +60,12 @@ jobs:
           npm test
           python3 -m unittest discover -s tests_backend
 
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the browser checks
+        run: npm run test:e2e
+
       - name: Verify the served card is committed
         run: |
           # git archive only packages tracked files: an untracked bundle would

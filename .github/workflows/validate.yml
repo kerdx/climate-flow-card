@@ -30,6 +30,32 @@ jobs:
       - name: Check the served bundle matches the source
         run: npm run build:check
 
+  card-browser-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install test dependencies
+        run: npm ci
+      - name: Install the browser
+        # --with-deps installs the system libraries a bare runner lacks; the
+        # version comes from the lockfile, so the audit runs on a fixed engine.
+        run: npx playwright install --with-deps chromium
+      # The audit reads the served bundle, so a stale build fails here too.
+      - name: Run the browser checks
+        run: npm run test:e2e
+      - name: Keep the screenshots, traces and axe report of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-checks
+          path: test-results/
+          retention-days: 7
+
   backend-tests:
     runs-on: ubuntu-24.04
     steps:

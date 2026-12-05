@@ -17,6 +17,9 @@
 - Run the backend suite against the newest Home Assistant as a non-blocking canary next to the minimum supported release.
 - Refuse the programs the backend refuses before the service call: the editor now reports two overlapping slots, a 51st slot and a malformed slot id on the spot, instead of showing a backend error after the save. The copy of those two limits in the card is checked against `schedule.py` by the test suite.
 - Translate the program sensor states: the card's sensors declare a `translation_key`, so `active`, `idle` and `disabled` read `Attivo`, `Inattivo` and `Disattivato` in Italian instead of staying English in the entity card, the states page and the logbook.
+- Pick the text colour drawn on the accent by its contrast instead of using the theme's `--text-primary-color`: white on the pastel heat accent was 2.1:1 for the temperature chip, and the HVAC select label was 1.9:1 on its tinted background. Both now pass 4.5:1, and a dark custom accent still gets white.
+- Enlarge the step buttons of the narrow pill layout to a 24 px pointer target.
+- Add browser checks (Playwright + axe) for the three layouts at a phone and a desktop width: horizontal overflow, 24 px pointer targets, and zero WCAG 2.1/2.2 A and AA violations in the light and dark theme, with the screenshots attached to the run.
 
 ## v1.9.3
 

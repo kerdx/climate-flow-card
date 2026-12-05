@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 node_modules/
+# Playwright: traces, screenshots and reports of a local run.
+test-results/
+playwright-report/
+blob-report/

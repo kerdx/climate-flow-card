@@ -218,6 +218,32 @@ export const normalizeLayout = (value) => {
 export const CARD_SURFACES = ['default', 'elevated', 'blend'];
 export const normalizeAccentColor = (value) => (typeof value === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim()) ? value.trim().toLowerCase() : null);
 export const normalizeSurface = (value) => (CARD_SURFACES.includes(value) ? value : 'default');
+// Text drawn on top of the accent. The theme's --text-primary-color assumes the
+// accent is --primary-color itself, and the card's per-mode accents are pastel
+// (white on the heat accent #f59f42 is 2.1:1, below the 4.5:1 that 12px text
+// needs), so the ink is chosen from the accent instead of the theme.
+const channelLuminance = (value) => {
+  const channel = value / 255;
+  return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+};
+const relativeLuminance = (hex) => {
+  const digits = hex.length === 4 ? [...hex.slice(1)].map((digit) => digit + digit) : hex.slice(1).match(/../g);
+  const [red, green, blue] = digits.map((pair) => channelLuminance(parseInt(pair, 16)));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+/** The readable text colour for an accent background, or null when there is none. */
+export const onAccentColor = (value) => {
+  const accent = normalizeAccentColor(value);
+  if (!accent) return null;
+  const luminance = relativeLuminance(accent);
+  // #111111 rather than #000000: the same ratio on every pastel accent, and it
+  // keeps the accent readable instead of turning the label into a black hole.
+  const dark = (luminance + 0.05) / 0.0556;
+  const light = 1.05 / (luminance + 0.05);
+  return dark >= light ? '#111111' : '#ffffff';
+};
+
+
 // Card actions: what a tap, a long press and a double tap do on the card
 // background. `toggle` is the historic behaviour (switch heating on/off),
 // `more-info` opens the entity details, `none` leaves the gesture inert.

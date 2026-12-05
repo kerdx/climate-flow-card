@@ -16,7 +16,7 @@ import {
   pillStatusParts, CARD_SURFACES, sliderFillPercent, paintSliderFill, CARD_ACTIONS,
   normalizeCardAction, MODE_ACCENTS, modeAccentColor, cardLanguage, mainTemperatureKind,
   CARD_OPTION_DEFAULTS, cardDefault, stripCardDefaults, heroTemperaturePlan,
-  MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots,
+  MAX_PROGRAM_SLOTS, SLOT_ID_PATTERN, overlappingSlots, onAccentColor,
 } from './frontend/climate-flow-card.js';
 
 import {
@@ -179,6 +179,23 @@ test('card background actions normalise and keep the historic toggle behaviour',
     assert.equal(configuredCard({ ...defaultCardConfig('climate.living_room'), [key]: 'more-info' }).config[key], 'more-info', key);
   }
   assert.throws(() => configuredCard({ ...defaultCardConfig('climate.living_room'), tap_action: 'turbo' }), /tap_action must be one of/);
+});
+
+test('the text on the accent is chosen for contrast, not from the theme', () => {
+  // The per-mode accents are pastel: the theme's --text-primary-color (white in
+  // the light theme) reads 2.1:1 on the heat accent, below the 4.5:1 that the
+  // small labels need, so the dark ink has to win there.
+  for (const accent of Object.values(MODE_ACCENTS)) {
+    assert.equal(onAccentColor(accent), '#111111', `${accent} is light: dark text`);
+  }
+  // A user's own accent can be dark, and then the theme ink is the readable one.
+  assert.equal(onAccentColor('#1a237e'), '#ffffff');
+  assert.equal(onAccentColor('#000'), '#ffffff');
+  assert.equal(onAccentColor('#fff'), '#111111');
+  // No accent means the theme background and the theme ink.
+  assert.equal(onAccentColor(null), null);
+  assert.equal(onAccentColor('chartreuse'), null);
+  assert.equal(onAccentColor(undefined), null);
 });
 
 test('per-mode accents, card language and main temperature helpers', () => {

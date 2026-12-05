@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Climate Flow Card fixture</title>
+<style>
+  /*
+   * The card is written against the Home Assistant theme variables without
+   * fallbacks, so a page without them renders every colour as unset and the
+   * contrast checks would measure the browser defaults. These are the default
+   * light theme values; `data-theme="dark"` swaps in the default dark ones.
+   */
+  :root {
+    --primary-color: #03a9f4;
+    --primary-text-color: #212121;
+    --secondary-text-color: #727272;
+    --text-primary-color: #ffffff;
+    --card-background-color: #ffffff;
+    --primary-background-color: #fafafa;
+    --secondary-background-color: #e5e5e5;
+    --divider-color: rgba(0, 0, 0, 0.12);
+    --error-color: #db4437;
+    --ha-card-background: var(--card-background-color);
+    --ha-card-border-radius: 12px;
+    --ha-card-box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --primary-color: #03a9f4;
+    --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b;
+    --text-primary-color: #212121;
+    --card-background-color: #1c1c1c;
+    --primary-background-color: #111111;
+    --secondary-background-color: #2b2b2b;
+    --divider-color: rgba(225, 225, 225, 0.12);
+    --error-color: #db4437;
+    --ha-card-background: var(--card-background-color);
+    --ha-card-box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    color-scheme: dark;
+  }
+  html, body {
+    margin: 0;
+    padding: 12px;
+    background: var(--primary-background-color);
+    color: var(--primary-text-color);
+    font-family: "Noto Sans", "DejaVu Sans", sans-serif;
+  }
+</style>
+</head>
+<body>
+<script type="module">
+// The card is a Lovelace card: it expects the Home Assistant custom elements to
+// exist, and registering a card pushes it into window.customCards. Two no-op
+// elements give it the same element tree it gets from Home Assistant without
+// pulling the frontend in.
+// Home Assistant's ha-card is a block with a surface and ha-icon is a glyph
+// box sized by --mdc-icon-size. Both stand-ins carry their own styles inside a
+// shadow root, because page CSS does not reach the elements a card nests: a
+// default inline unknown element would measure 0x0 and every geometry check
+// would be meaningless.
+const defineStub = (tag, css) => {
+  if (customElements.get(tag)) return;
+  customElements.define(tag, class extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' }).innerHTML = `<style>${css}</style><slot></slot>`;
+    }
+  });
+};
+defineStub('ha-card', `
+  :host {
+    display: block;
+    background: var(--ha-card-background);
+    border-radius: var(--ha-card-border-radius, 12px);
+    box-shadow: var(--ha-card-box-shadow);
+    color: var(--primary-text-color);
+  }
+`);
+// The glyph is a block of currentColor: the same colour an icon would paint,
+// which is what the contrast checks compare.
+defineStub('ha-icon', `
+  :host {
+    display: inline-block;
+    width: var(--mdc-icon-size, 24px);
+    height: var(--mdc-icon-size, 24px);
+    border-radius: 4px;
+    background: currentColor;
+  }
+`);
+defineStub('ha-entity-picker', ':host { display: block; }');
+window.customCards = [];
+
+const CLIMATE = 'climate.living_room';
+const SENSOR = 'sensor.living_room_schedule';
+const iso = (offsetMs) => new Date(Date.now() + offsetMs).toISOString();
+
+const slots = [
+  { id: 'morning', days: [1, 2, 3, 4, 5], start: '06:30', end: '09:00', temperature: 21 },
+  { id: 'evening', days: [1, 2, 3, 4, 5, 6, 7], start: '18:00', end: '23:00', temperature: 20.5 },
+];
+
+window.fakeHass = (options = {}) => ({
+  states: {
+    [CLIMATE]: {
+      entity_id: CLIMATE,
+      state: options.hvacMode ?? 'heat',
+      attributes: {
+        friendly_name: 'Living room',
+        icon: 'mdi:thermostat',
+        current_temperature: 19.5,
+        temperature: 21,
+        target_temp_low: 18,
+        target_temp_high: 22.5,
+        min_temp: 7,
+        max_temp: 30,
+        target_temp_step: 0.5,
+        hvac_action: options.hvacMode === 'off' ? 'off' : 'heating',
+        hvac_modes: ['off', 'heat', 'cool', 'auto', 'dry', 'fan_only', 'heat_cool'],
+        preset_modes: [],
+      },
+      last_changed: iso(-3600e3),
+      last_updated: iso(-60e3),
+    },
+    [SENSOR]: {
+      entity_id: SENSOR,
+      state: options.programState ?? 'active',
+      attributes: {
+        scheduler_domain: 'climate_flow_scheduler',
+        climate_entity: CLIMATE,
+        enabled: true,
+        slots,
+        away_temperature: null,
+        hvac_mode: 'heat',
+        active_slot_id: 'morning',
+        next_change: iso(90 * 60e3),
+        last_error: null,
+      },
+      last_changed: iso(-600e3),
+      last_updated: iso(-60e3),
+    },
+  },
+  locale: { language: options.language ?? 'en' },
+  config: { unit_system: { temperature: '°C' }, time_zone: 'Europe/Rome' },
+  callService: async () => {},
+  localize: (key) => key,
+});
+
+window.mountCard = (config, options = {}) => {
+  document.documentElement.dataset.theme = options.theme === 'dark' ? 'dark' : 'light';
+  for (const stale of document.querySelectorAll('climate-flow-card')) stale.remove();
+  const card = document.createElement('climate-flow-card');
+  card.setConfig({ type: 'custom:climate-flow-card', entity: CLIMATE, ...config });
+  card.hass = window.fakeHass(options);
+  document.body.append(card);
+  return card;
+};
+
+await import('/custom_components/climate_flow_scheduler/www/climate-flow-card.js');
+window.cardReady = true;
+</script>
+</body>
+</html>

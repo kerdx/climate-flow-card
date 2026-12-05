@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 /**
- * Lint the card source, the tests and the build script.
+ * Lint the card source, the tests, the browser checks and the build script.
  *
  * Only defect rules are enabled: the project has no formatter, so this must not
  * argue about layout. The bundle that the integration serves comes out of
@@ -10,7 +10,7 @@ import globals from 'globals';
  */
 export default [
   {
-    ignores: ['node_modules/**', 'custom_components/**/www/**', '.ruff_cache/**'],
+    ignores: ['node_modules/**', 'custom_components/**/www/**', '.ruff_cache/**', 'test-results/**'],
   },
   js.configs.recommended,
   {
@@ -35,7 +35,10 @@ export default [
     },
   },
   {
-    files: ['*.test.js', 'test-support/**/*.js'],
+    // Node test files, the Playwright config and the browser checks: the
+    // callbacks passed to page.evaluate run in the page, so both global sets
+    // are in scope.
+    files: ['*.test.js', 'test-support/**/*.js', 'playwright.config.js', 'e2e/**/*.js', 'e2e/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',

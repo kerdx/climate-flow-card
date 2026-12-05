@@ -69,7 +69,7 @@ export const EDITOR_CSS = `
   .sw:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
   .ed-seg{display:inline-flex;gap:3px;background:var(--card-background-color,var(--ha-card-background));border:1px solid var(--divider-color);border-radius:999px;padding:3px;flex:0 0 auto}
   .ed-seg button{font:inherit;font-size:13px;font-weight:600;color:var(--secondary-text-color);background:transparent;border:0;border-radius:999px;padding:6px 16px;cursor:pointer}
-  .ed-seg button[aria-pressed="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--text-primary-color,#fff)}
+  .ed-seg button[aria-pressed="true"]{background:var(--climate-flow-accent-color,var(--primary-color));color:var(--cf-on-accent,var(--text-primary-color,#fff))}
   .ed-seg button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
   .ed-color{display:flex;align-items:center;gap:10px;flex:0 0 auto}
   .ed-color input[type=color]{width:46px;height:32px;padding:2px;border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color,var(--ha-card-background));cursor:pointer}
