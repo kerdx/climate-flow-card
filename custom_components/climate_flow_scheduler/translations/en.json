@@ -10,6 +10,20 @@
       "single_instance_allowed": "Only one instance is allowed."
     }
   },
+  "entity": {
+    "sensor": {
+      "programs": {
+        "name": "Programs"
+      },
+      "program": {
+        "state": {
+          "active": "Active",
+          "idle": "Idle",
+          "disabled": "Disabled"
+        }
+      }
+    }
+  },
   "exceptions": {
     "invalid_program": {
       "message": "The schedule program is invalid: {message}"

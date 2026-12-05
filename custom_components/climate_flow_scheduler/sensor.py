@@ -6,6 +6,11 @@ installation without any visible error. Each program gets its own entity here,
 and the card finds it through the ``climate_entity`` attribute. The status
 sensor stays small: it carries the program count and the marker the card uses
 to know the backend is loaded, even before an entity has a program.
+
+Both sensors declare a ``translation_key``: Home Assistant translates the name
+from ``entity.sensor.<key>.name``, and the frontend translates the state from
+``entity.sensor.<key>.state``. Without it the card's own translations are wasted
+and the states read "active", "idle" and "disabled" in every language.
 """
 
 from __future__ import annotations
@@ -57,7 +62,8 @@ class SchedulerStatusSensor(SensorEntity):
     """How many programs are stored, and proof that the integration is loaded."""
 
     _attr_unique_id = "climate_flow_scheduler_programs"
-    _attr_name = "Programs"
+    _attr_translation_key = "programs"
+    _attr_has_entity_name = True
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:calendar-clock"
     _attr_should_poll = False
@@ -82,6 +88,9 @@ class SchedulerSensor(SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:calendar-clock"
     _attr_should_poll = False
+    # The name stays dynamic (it names the climate entity), the state does not:
+    # "active", "idle" and "disabled" are translated through this key.
+    _attr_translation_key = "program"
 
     def __init__(self, scheduler: Any, climate_entity: str) -> None:
         self.scheduler = scheduler

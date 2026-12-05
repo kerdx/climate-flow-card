@@ -85,6 +85,51 @@ class PackageTests(unittest.TestCase):
                 services[current].add(line.strip().rstrip(":"))
         return services
 
+    def test_sensor_translation_keys_are_translated_in_every_language(self):
+        """A translated state needs the key here and the states in both files.
+
+        Home Assistant translates an entity name from `entity.sensor.<key>.name`
+        and the frontend translates the state from
+        `entity.sensor.<key>.state`, using the translation_key the entity puts in
+        the registry. A key declared in one place only leaves "active", "idle"
+        and "disabled" untranslated, with no error anywhere.
+        """
+        sensor = (ROOT / "custom_components/climate_flow_scheduler/sensor.py").read_text(encoding="utf-8")
+        keys = set(re.findall(r'_attr_translation_key = "([a-z_]+)"', sensor))
+        self.assertEqual(keys, {"program", "programs"}, "sensor.py must translate both sensors")
+        scheduler = (ROOT / "custom_components/climate_flow_scheduler/scheduler.py").read_text(encoding="utf-8")
+        body = scheduler.split("def program_value")[1].split("def async_set_program")[0]
+        states = set(re.findall(r"\b(?:return|else) \"([a-z_]+)\"", body))
+        self.assertEqual(states, {"active", "idle", "disabled"}, "program_value publishes these states")
+
+        sections = {}
+        for language in ("en", "it"):
+            translations = json.loads(
+                (ROOT / f"custom_components/climate_flow_scheduler/translations/{language}.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            section = translations.get("entity", {}).get("sensor", {})
+            sections[language] = section
+            self.assertEqual(set(section), keys, f"{language}.json translates exactly the declared keys")
+            self.assertTrue(section["programs"].get("name"), f"{language} needs the status sensor name")
+            self.assertEqual(
+                set(section["program"].get("state", {})),
+                states,
+                f"{language}.json must translate every state program_value publishes",
+            )
+            for state, label in section["program"]["state"].items():
+                self.assertTrue(label.strip(), f"{language}: {state} needs a label")
+        shape = {
+            language: {key: set(section[key]) for key in section} for language, section in sections.items()
+        }
+        self.assertEqual(shape["en"], shape["it"], "both languages must carry the same keys")
+        self.assertNotEqual(
+            sections["it"]["program"]["state"],
+            sections["en"]["program"]["state"],
+            "Italian must translate the states instead of repeating them",
+        )
+
     def test_services_are_translated_in_every_language(self):
         """Developer Tools shows the translated fields, not the services.yaml fallback."""
         services = self._services_yaml_shape(

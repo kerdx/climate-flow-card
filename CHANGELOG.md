@@ -16,6 +16,7 @@
 - Split the integration into `scheduler.py`, `services.py`, `sensor.py` and `diagnostics.py`, lint the card and its tests with eslint, extend the ruff rule set, pin the hassfest and HACS actions to commits, and run the release only after the same gates as a pull request.
 - Run the backend suite against the newest Home Assistant as a non-blocking canary next to the minimum supported release.
 - Refuse the programs the backend refuses before the service call: the editor now reports two overlapping slots, a 51st slot and a malformed slot id on the spot, instead of showing a backend error after the save. The copy of those two limits in the card is checked against `schedule.py` by the test suite.
+- Translate the program sensor states: the card's sensors declare a `translation_key`, so `active`, `idle` and `disabled` read `Attivo`, `Inattivo` and `Disattivato` in Italian instead of staying English in the entity card, the states page and the logbook.
 
 ## v1.9.3
 

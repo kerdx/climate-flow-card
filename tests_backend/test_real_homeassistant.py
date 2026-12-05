@@ -9,9 +9,11 @@ which is what catches API drift early.
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 try:
     import homeassistant
@@ -128,6 +130,63 @@ class RealHomeAssistantTests(unittest.TestCase):
         scheduler.programs = {}
         scheduler.refresh_state_tracking()
         self.assertEqual(hass.data, {})
+
+
+    def test_entity_translations_match_the_keys_home_assistant_builds(self) -> None:
+        """The keys in translations/ are the keys the runtime looks up.
+
+        Home Assistant builds the name key as
+        `component.<platform>.entity.<domain>.<translation_key>.name` and the
+        frontend builds the state key with `.state.<state>` in its place. Both
+        are composed here by the real code path, so a typo in the JSON (or a
+        renamed translation_key) fails instead of silently showing English.
+        """
+        from homeassistant.helpers.translation import recursive_flatten
+
+        sensor_module = importlib.import_module(f"{MODULE_NAME}.sensor")
+        flattened = {}
+        for language in ("en", "it"):
+            translations = json.loads(
+                (INTEGRATION_DIR / f"translations/{language}.json").read_text(encoding="utf-8")
+            )
+            flattened[language] = recursive_flatten(
+                "component.climate_flow_scheduler.entity.", translations["entity"]
+            )
+        def platform_for(language):
+            # What the entity component hands to every entity it adds: the
+            # flattened translations of this platform, in one language.
+            return SimpleNamespace(
+                platform_name="climate_flow_scheduler",
+                domain="sensor",
+                platform_translations=flattened[language],
+                component_translations={},
+                object_id_component_translations={},
+            )
+
+        # The real base class resolves the name, so this is the string a user
+        # sees in the entity card, not just the key the code composes.
+        for language, expected in (("en", "Programs"), ("it", "Programmi")):
+            status = sensor_module.SchedulerStatusSensor(SimpleNamespace())
+            status.platform_data = platform_for(language)
+            self.assertTrue(status.has_entity_name)
+            self.assertEqual(status.name, expected)
+
+        program = sensor_module.SchedulerSensor(SimpleNamespace(), "climate.living_room")
+        program.platform_data = platform_for("it")
+
+        for state in ("active", "idle", "disabled"):
+            key = f"component.climate_flow_scheduler.entity.sensor.{program.translation_key}.state.{state}"
+            for language in ("en", "it"):
+                self.assertIn(key, flattened[language], f"{language}.json misses {key}")
+            self.assertNotEqual(
+                flattened["en"][key],
+                flattened["it"][key],
+                f"the {state} state is translated, not copied",
+            )
+        self.assertEqual(
+            flattened["it"][f"component.climate_flow_scheduler.entity.sensor.{program.translation_key}.state.idle"],
+            "Inattivo",
+        )
 
 
 if __name__ == "__main__":

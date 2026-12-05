@@ -10,6 +10,20 @@
       "single_instance_allowed": "È consentita una sola istanza."
     }
   },
+  "entity": {
+    "sensor": {
+      "programs": {
+        "name": "Programmi"
+      },
+      "program": {
+        "state": {
+          "active": "Attivo",
+          "idle": "Inattivo",
+          "disabled": "Disattivato"
+        }
+      }
+    }
+  },
   "exceptions": {
     "invalid_program": {
       "message": "Il programma è invalido: {message}"
