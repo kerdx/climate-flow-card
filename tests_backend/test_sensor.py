@@ -41,25 +41,9 @@ def program(slot_count=1, *, enabled=True):
     return {"enabled": enabled, "slots": slots, "away_temperature": None, "hvac_mode": "heat"}
 
 
-class _PlatformHass(FakeHass):
-    """FakeHass plus the two attributes the sensor platform touches."""
-
-    def __init__(self, states=None):
-        super().__init__(states or {})
-        self.data = {}
-        self.tasks = []
-
-    def async_create_task(self, coro):
-        # The fake hass runs no entities: close the coroutine instead of
-        # leaving an un-awaited warning behind. The platform still drops the
-        # entity from its own mapping, which is what these tests assert.
-        coro.close()
-        self.tasks.append(coro)
-
-
 def build_hass(*entities):
     states = {entity_id: FakeState("heat", min_temp=7, max_temp=30, target_temp_step=0.5) for entity_id in entities}
-    hass = _PlatformHass(states)
+    hass = FakeHass(states)
     hass.data[const.DOMAIN] = {}
     return hass
 

@@ -17,7 +17,6 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 
 from .const import CONFIG_ENTRY_VERSION, DOMAIN, FRONTEND_URL, PLATFORMS, STORAGE_KEY, STORE_VERSION
@@ -74,12 +73,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: Any) -> bool:
     hass.data[DOMAIN][entry.entry_id] = scheduler
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_register_services(hass, scheduler)
-    scheduler.refresh = async_track_time_change(
-        hass,
-        lambda _: hass.async_create_task(scheduler.async_evaluate()),
-        second=0,
-    )
-    scheduler.refresh_state_tracking()
+    # The runtime subscribes to the minute tick, the programmed entities and
+    # entity registry renames; stop() releases all three on unload.
+    scheduler.start()
     await scheduler.async_evaluate()
     return True
 

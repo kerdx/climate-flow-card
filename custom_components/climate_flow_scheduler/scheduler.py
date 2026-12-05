@@ -14,9 +14,10 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -90,6 +91,7 @@ class Scheduler:
         self._last_logged_error: dict[str, str] = {}
         self.refresh: Any = None
         self.unsub_state: Any = None
+        self.unsub_registry: Callable[[], None] | None = None
         # The sensor platform keeps one entity per program here. Publishing a
         # single program per entity is what keeps every state attribute far
         # below the Home Assistant size limit, whatever the schedule size.
@@ -184,6 +186,76 @@ class Scheduler:
     def _rollback_entity(self, snapshot: tuple[Any, ...]) -> None:
         restore_entity_state(snapshot)
         self._update_sensor()
+
+    def start(self) -> None:
+        """Begin the minute tick and the subscriptions the runtime needs."""
+        self.refresh = async_track_time_change(self.hass, self._async_tick, second=0)
+        self.unsub_registry = self.hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, self._handle_registry_event
+        )
+        self.refresh_state_tracking()
+
+    @callback
+    def _async_tick(self, _now: Any) -> None:
+        self.hass.async_create_task(self.async_evaluate())
+
+    @callback
+    def _handle_registry_event(self, event: Event) -> None:
+        self.hass.async_create_task(self.async_registry_updated(event))
+
+    def _registered(self, entity_id: str) -> bool:
+        """Whether the entity still has a registry entry."""
+        registry = er.async_get(self.hass)
+        return registry is not None and registry.async_get(entity_id) is not None
+
+    async def async_registry_updated(self, event: Event) -> None:
+        """Follow a renamed climate entity and drop the programs of removed ones.
+
+        A program is keyed by entity id, so a rename would otherwise leave it on
+        an id that no longer exists: it would record ``entity_unavailable`` on
+        every tick while its sensor kept the old name. A real removal (an
+        entity registry entry that is gone) takes its program with it, instead
+        of holding a schedule nobody can run.
+        """
+        data = event.data
+        action = data.get("action")
+        entity_id = data.get("entity_id")
+        old_entity_id = data.get("old_entity_id")
+        if not isinstance(entity_id, str):
+            return
+        if action == "update" and isinstance(old_entity_id, str):
+            if old_entity_id != entity_id and old_entity_id in self.programs:
+                await self.async_rename_program(old_entity_id, entity_id)
+            return
+        if action == "remove" and entity_id in self.programs and not self._registered(entity_id):
+            await self.async_delete(entity_id)
+
+    async def async_rename_program(self, old_entity_id: str, entity_id: str) -> None:
+        """Move every per-entity mapping from the old id to the new one."""
+        async with self._evaluation_lock:
+            snapshot = (self._snapshot_entity(old_entity_id), self._snapshot_entity(entity_id))
+            try:
+                self.programs[entity_id] = self.programs.pop(old_entity_id)
+                for mapping in (
+                    self.overrides,
+                    self.pauses,
+                    self.errors,
+                    self.applied_slot,
+                    self._last_logged_error,
+                ):
+                    if old_entity_id in mapping:
+                        mapping[entity_id] = mapping.pop(old_entity_id)
+                if old_entity_id in self.pending:
+                    self.pending.discard(old_entity_id)
+                    self.pending.add(entity_id)
+                await self.async_save()
+            except BaseException:
+                self._rollback_entity(snapshot[0])
+                self._rollback_entity(snapshot[1])
+                raise
+        self.refresh_state_tracking()
+        self._sync_sensors()
+        await self.async_evaluate(entity_id)
 
     def refresh_state_tracking(self) -> None:
         """Listen only for the climate entities that have a program.
@@ -342,6 +414,9 @@ class Scheduler:
         if self.unsub_state is not None:
             self.unsub_state()
             self.unsub_state = None
+        if self.unsub_registry is not None:
+            self.unsub_registry()
+            self.unsub_registry = None
         self.status_sensor = None
         self.sensors.clear()
         self.on_programs_changed = None

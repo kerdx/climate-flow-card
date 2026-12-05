@@ -136,6 +136,8 @@ Every saved program is published as its own diagnostic sensor (`sensor.<climate>
 
 **Settings → Devices & services → Climate Flow Scheduler → Download diagnostics** adds the runtime state: pending entities, the last applied slot per entity, the recorded errors, and the live temperature limits of each climate entity.
 
+Renaming a climate entity in the entity registry moves its program, override and pause to the new entity id, and recreates its sensor under the new name. Removing a climate entity, or the integration that provides it, deletes its program.
+
 Removing the integration's config entry deletes the stored programs, pauses, and overrides together with `.storage/climate_flow_scheduler.programs`.
 
 Breaking rename: old integration entries, service calls, and stored schedules are not migrated. Services use the `climate_flow_scheduler` domain: `save_program`, `set_enabled`, `delete_program`, `set_manual_override`, `set_pause`, and `resume_program`.

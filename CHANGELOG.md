@@ -5,6 +5,7 @@
 - Publish one diagnostic sensor per saved program (`sensor.<climate>_schedule`, state `active`, `idle` or `disabled`) instead of putting every program in one state attribute. A single state is what Home Assistant silently drops above 16 KB, and four maximum-size programs already reached 16.1 KB. `sensor.programs` becomes the number of stored programs and stays the marker the card uses to find the backend; templates that read `state_attr('sensor.programs', 'programs')` must read the entity's own sensor instead.
 - Add the diagnostics download: stored programs, overrides, pauses, recorded errors, pending entities, the last applied slot, and the live temperature limits of each climate entity.
 - Delete the stored programs when the config entry is removed, instead of resurrecting the previous schedule on reinstall.
+- Follow a renamed climate entity: its program, override, pause, pending marker and last applied slot move to the new entity id, and its sensor is recreated under the new name. Removing a climate entity deletes its program instead of keeping a schedule that records `entity_unavailable` on every tick.
 - Accept a climate entity whose state first appears during an active slot: the target is applied immediately instead of waiting for the next minute tick.
 - Keep a manual override and a vacation pause when a save only reorders slots or weekdays, instead of treating a reordered program as a replacement.
 - Report an absurdly large temperature limit or step as an invalid range instead of letting `OverflowError` escape the validators.

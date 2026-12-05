@@ -123,6 +123,11 @@ def _install_stubs() -> None:
         empty_config_schema=lambda *a, **k: _permissive,
     )
     _ensure_module("homeassistant.helpers.event", async_track_time_change=lambda *a, **k: None)
+    _ensure_module(
+        "homeassistant.helpers.entity_registry",
+        EVENT_ENTITY_REGISTRY_UPDATED="entity_registry_updated",
+        async_get=lambda hass: getattr(hass, "entity_registry", None),
+    )
     _ensure_module("homeassistant.helpers.storage", Store=type("Store", (), {}))
     _ensure_module("homeassistant.util")
     _ensure_module("homeassistant.util.dt", now=lambda: CLOCK["now"], utcnow=lambda: CLOCK["now"])
@@ -167,9 +172,12 @@ def _patch_runtime() -> None:
     every importer of it reads the clock the tests move in :data:`CLOCK`.
     """
     dt_module().now = lambda: CLOCK["now"]
-    # The fake hass has no event bus. State tracking is covered by the real
-    # Home Assistant CI job; the scheduler's routing logic is tested directly.
-    integration_submodule("scheduler").async_track_state_change_event = lambda *args, **kwargs: (lambda: None)
+    # The fake hass has no event bus, so both HA helpers are replaced by a
+    # subscription that records nothing. Real tracker coverage lives in
+    # test_real_homeassistant.py, which loads the package itself.
+    runtime = integration_submodule("scheduler")
+    runtime.async_track_state_change_event = lambda *args, **kwargs: (lambda: None)
+    runtime.async_track_time_change = lambda *args, **kwargs: (lambda: None)
 
 
 def integration_submodule(name: str) -> types.ModuleType:
@@ -190,12 +198,47 @@ class FakeState:
         self.attributes = dict(attributes)
 
 
+class FakeEntityRegistry:
+    """Only what the runtime reads: whether an entity id is registered."""
+
+    def __init__(self, entity_ids: tuple[str, ...] = ()) -> None:
+        self.entities = set(entity_ids)
+
+    def async_get(self, entity_id: str) -> types.SimpleNamespace | None:
+        return types.SimpleNamespace(entity_id=entity_id) if entity_id in self.entities else None
+
+
+class _Bus:
+    """Records the listeners the runtime registers, with a working unsubscribe."""
+
+    def __init__(self) -> None:
+        self.listeners: list[tuple[str, object]] = []
+
+    def async_listen(self, event_type: str, action: object, event_filter: object = None):
+        self.listeners.append((event_type, action))
+
+        def unsub() -> None:
+            self.listeners = [item for item in self.listeners if item != (event_type, action)]
+
+        return unsub
+
+
 class FakeHass:
-    """Only what the evaluation loop touches: states.get and services.async_call."""
+    """Everything the scheduler touches, and nothing more."""
 
     def __init__(self, states: dict[str, FakeState]) -> None:
         self.states = _States(states)
         self.services = _Services()
+        self.data: dict = {}
+        self.bus = _Bus()
+        self.entity_registry = FakeEntityRegistry()
+        self.tasks: list[object] = []
+
+    def async_create_task(self, coro):
+        # The fake runs no tasks: close the coroutine instead of leaving an
+        # un-awaited warning behind, and let the test assert it was scheduled.
+        coro.close()
+        self.tasks.append(coro)
 
 
 class _States:
