@@ -167,12 +167,18 @@ class RealHomeAssistantTests(unittest.TestCase):
         # sees in the entity card, not just the key the code composes.
         for language, expected in (("en", "Programs"), ("it", "Programmi")):
             status = sensor_module.SchedulerStatusSensor(SimpleNamespace())
-            status.platform_data = platform_for(language)
+            # Home Assistant 2025.1 composes the key from the entity platform,
+            # later releases from the data object the platform hands the entity.
+            # Providing both keeps this assertion running on the oldest and the
+            # newest supported release.
+            status.platform = platform_for(language)
+            status.platform_data = status.platform
             self.assertTrue(status.has_entity_name)
             self.assertEqual(status.name, expected)
 
         program = sensor_module.SchedulerSensor(SimpleNamespace(), "climate.living_room")
-        program.platform_data = platform_for("it")
+        program.platform = platform_for("it")
+        program.platform_data = program.platform
 
         for state in ("active", "idle", "disabled"):
             key = f"component.climate_flow_scheduler.entity.sensor.{program.translation_key}.state.{state}"
