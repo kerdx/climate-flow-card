@@ -52,14 +52,19 @@ export const HEATING_INDICATOR_CSS = `
 export const EDITOR_CSS = `
   :host{display:block;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,inherit)}
   .ed{display:flex;flex-direction:column;gap:12px;padding:4px 2px 8px}
-  .ed-sec{background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:16px;padding:10px 16px 14px}
-  .ed-sec h3{margin:8px 0 2px;font-size:14px;font-weight:600}
+  .ed-sec{background:var(--secondary-background-color);border:1px solid var(--divider-color);border-radius:16px;padding:0 16px 12px}
+  .ed-sum{display:flex;align-items:center;gap:8px;padding:12px 0 10px;cursor:pointer;list-style:none}
+  .ed-sum::-webkit-details-marker{display:none}
+  .ed-sum::after{content:'';flex:0 0 auto;margin-left:auto;width:7px;height:7px;border-right:2px solid var(--cf-muted-text,var(--secondary-text-color));border-bottom:2px solid var(--cf-muted-text,var(--secondary-text-color));transform:rotate(45deg);transition:transform .15s ease}
+  .ed-sec[open] .ed-sum::after{transform:rotate(-135deg)}
+  .ed-sum:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px;border-radius:8px}
+  .ed-title{font-size:14px;font-weight:600}
   .ed-row{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;padding:9px 0;border-top:1px solid var(--divider-color)}
-  .ed-sec h3 + .ed-row{border-top:0}
+  .ed-sum + .ed-row{border-top:0}
   .ed-txt{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 180px}
   .ed-lbl{font-size:14px;font-weight:500}
   .ed-help{font-size:12px;color:var(--cf-muted-text,var(--secondary-text-color));line-height:1.35}
-  .ed-input{flex:1 1 160px;max-width:260px;min-width:0;font:inherit;font-size:14px;color:var(--primary-text-color);background:var(--card-background-color,var(--ha-card-background));border:1px solid var(--divider-color);border-radius:10px;padding:9px 10px}
+  .ed-input{flex:1 1 160px;max-width:260px;min-width:0;box-sizing:border-box;font:inherit;font-size:14px;color:var(--primary-text-color);background:var(--card-background-color,var(--ha-card-background));border:1px solid var(--divider-color);border-radius:10px;padding:9px 10px}
   .ed-input::placeholder{color:var(--cf-muted-text,var(--secondary-text-color))}
   .ed-input:focus-visible{outline:2px solid var(--primary-color);outline-offset:1px;border-color:transparent}
   ha-entity-picker{flex:1 1 200px;max-width:320px;min-width:0}
@@ -79,6 +84,15 @@ export const EDITOR_CSS = `
   .ed-color button:disabled{opacity:.45;cursor:default}
   .ed-color button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
   .preview{pointer-events:none}
-  @media(max-width:520px){.ed-row{flex-direction:column;align-items:stretch}.ed-input,ha-entity-picker{max-width:none}}
+  /* Stacked, the row runs on the cross axis: the bases that size a control
+     beside its label would size its height instead, which made every row
+     230-400 px tall and the form 9000 px long on a phone. */
+  @media(max-width:520px){
+    .ed-row{flex-direction:column;align-items:stretch;gap:7px;padding:10px 0}
+    .ed-txt,.ed-input,ha-entity-picker{flex:0 0 auto;max-width:none;width:100%}
+    .sw,.ed-color{align-self:flex-start}
+    .ed-seg{flex-wrap:wrap;border-radius:14px}
+    .ed-seg button{flex:1 1 auto;border-radius:10px;padding:6px 9px;font-size:12.5px}
+  }
   ${BUTTON_FEEDBACK_CSS}
 `;

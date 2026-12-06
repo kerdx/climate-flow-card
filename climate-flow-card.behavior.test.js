@@ -68,7 +68,7 @@ test('card layouts are mobile-first and scale from their own container width', (
     assert.doesNotMatch(css, /@media\s*\(max-width:\s*420px\)/, `${layout} does not rely on viewport-first overrides`);
   }
   assert.match(layouts[0][1], /\.icon\{width:42px;height:42px;flex:0 0 42px;border-radius:14px/);
-  assert.match(layouts[0][1], /\.pill\{display:grid;grid-template-columns:minmax\(0,1fr\) auto auto;grid-template-areas:"identity current schedule" "controls controls controls"/);
+  assert.match(layouts[0][1], /\.pill\{display:grid;grid-template-columns:minmax\(0,1fr\) auto auto;grid-template-areas:"identity current schedule" "identity next next" "controls controls controls"/);
   assert.match(layouts[0][1], /@container climate-flow-card \(min-width:640px\)\{[^]*?\.pill\{display:flex/);
   assert.match(layouts[0][1], /\.controls\{[^}]*scrollbar-width:none/);
   assert.match(layouts[1][1], /\.target\{font-size:34px/);

@@ -163,7 +163,7 @@ export const STRINGS = {
     help: {
       entity: 'Climate entity controlled by this card.',
       name: 'Card title; defaults to the entity name.',
-      icon: 'Overrides the circular status icon.',
+      icon: 'Overrides the status icon.',
       layout: 'pill is the horizontal pill card; compact is the two-row layout; circular is the round dial.',
       step: 'Increment used by the +/- controls. Leave empty to follow the thermostat target_temp_step (0.5 as fallback).',
       show_state_chip: 'HVAC state and relative time in the status line.',
@@ -346,7 +346,7 @@ export const STRINGS = {
     help: {
       entity: 'Entità climate controllata da questa card.',
       name: 'Titolo della card; se vuoto usa il nome dell\u2019entità.',
-      icon: 'Sostituisce l\u2019icona circolare di stato.',
+      icon: 'Sostituisce l\u2019icona di stato.',
       layout: 'pill è la card a pillole orizzontale; compact è il layout a due righe; circular è il quadrante rotondo.',
       step: 'Passo dei pulsanti +/-. Vuoto per seguire il target_temp_step del termostato (0.5 come fallback).',
       show_state_chip: 'Stato HVAC e tempo relativo nella riga di stato.',

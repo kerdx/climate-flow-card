@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.11.0
+
+- Fold the identity of the pill layout back to two lines: the next program change leaves the status block and sits under the current-temperature chip, in muted text with a small accent ring instead of accent-coloured text that outshone the name in the dark theme.
+- Draw the current-temperature chip with a thermometer: `mdi:home-thermometer` read as "average of the home" next to a single room's reading.
+- Let the tiles carry themselves by tint alone, without the 1px outline: icon, chips, calendar and auxiliary buttons lost their border, and the calendar keeps a ring only while the program is enabled. Inside the segmented controls the mode selector is separated by an inset line instead of a rule that slices the group from top to bottom.
+- Design the unavailable state instead of leaving it empty: the pill keeps its control row with the missing target named, and the calendar stays reachable because a program is still worth opening while the thermostat is offline.
+- Scale the circular dial with the card: 300 px at 700 px wide and 340 px at 900, with the hero number growing to 48 and 54 px, instead of a 238 px dial floating in the middle of an 850 px card. The accent arc loses its coloured halo for a neutral shadow, and the empty part of the track gains enough weight to read in the dark theme.
+- Deepen the card shadow slightly, so a card sits above a white dashboard instead of looking pasted on it.
+- Fix the config editor on a phone: stacking the row turned the desktop flex bases into heights, so every setting was 230-400 px tall and the form 9163 px long. Controls now size to their content, segmented controls share the row, and the sections fold, so the same form is 3545 px and one setting fits one row.
+- Test the phone editor where the bug appeared: every row stays under 170 px, nothing overflows and the form is audited at 360 px.
+- Refresh the README screenshots to the new surfaces.
+
 ## v1.10.0
 
 - Publish one diagnostic sensor per saved program (`sensor.<climate>_schedule`, state `active`, `idle` or `disabled`) instead of putting every program in one state attribute. A single state is what Home Assistant silently drops above 16 KB, and four maximum-size programs already reached 16.1 KB. `sensor.programs` becomes the number of stored programs and stays the marker the card uses to find the backend; templates that read `state_attr('sensor.programs', 'programs')` must read the entity's own sensor instead.

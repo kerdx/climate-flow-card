@@ -125,4 +125,28 @@ test.describe('config editor', () => {
     if (languages) expect(languages).toEqual(['auto', 'en', 'it', 'de', 'fr', 'es']);
     expect(await audit(page, 'climate-flow-card-editor')).toEqual([]);
   });
+
+  test('keeps one setting per row on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 900 });
+    await page.goto('/e2e/fixture.html');
+    await page.waitForFunction(() => window.cardReady === true);
+    await page.evaluate(() => window.mountEditor({}));
+    const rows = await page.evaluate(() => {
+      const root = document.querySelector('climate-flow-card-editor').shadowRoot;
+      return [...root.querySelectorAll('.ed-row')].map((row) => ({
+        label: row.querySelector('.ed-lbl')?.textContent ?? '',
+        height: Math.round(row.getBoundingClientRect().height),
+        overflow: row.scrollWidth - row.clientWidth,
+      }));
+    });
+    // Stacked, the bases that size a control beside its label used to size its
+    // height instead: every setting became 230-400 px tall and the form 9000 px
+    // long on a phone.
+    expect(rows.length).toBeGreaterThan(10);
+    for (const row of rows) {
+      expect(row.height, `${row.label} stays one setting tall`).toBeLessThan(170);
+      expect(row.overflow, `${row.label} does not overflow`).toBeLessThanOrEqual(1);
+    }
+    expect(await audit(page, 'climate-flow-card-editor')).toEqual([]);
+  });
 });
