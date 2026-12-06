@@ -80,15 +80,46 @@ defineStub('ha-card', `
 `);
 // The glyph is a block of currentColor: the same colour an icon would paint,
 // which is what the contrast checks compare.
-defineStub('ha-icon', `
+// Real glyphs, so a screenshot shows what a user sees instead of a coloured
+// box: the Material icons the card asks for, with a plain dot for the rest. The
+// element paints itself, because the card creates and re-creates these nodes on
+// every render.
+const GLYPHS = {
+  'mdi:thermostat': 'M12 2a3 3 0 0 1 3 3v8a5 5 0 1 1-6 0V5a3 3 0 0 1 3-3m0 2a1 1 0 0 0-1 1v3h2V5a1 1 0 0 0-1-1',
+  'mdi:home-thermometer': 'M12 2 3 9v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9l-9-7M5 19V10l7-5.5L19 10v9H5Zm4-4.5a2 2 0 1 0 4 0 2 2 0 0 0-4 0Z',
+  'mdi:fire': 'M13.5 0.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36A7.48 7.48 0 0 0 4.5 11a7.5 7.5 0 0 0 15 0c0-4.94-2.94-9.19-6-12.33m-1.5 15.83a3 3 0 0 1-3-3c0-1.47 1.15-3.1 3-4.9 1.85 1.8 3 3.43 3 4.9a3 3 0 0 1-3 3Z',
+  'mdi:calendar-clock': 'M19 3h-1V1h-2v2H8V1H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6.11A7 7 0 0 1 19 11c.34 0 .67.03 1 .08V5a2 2 0 0 0-1-2M5 19V8h14v3.08A7 7 0 0 0 17 11a7 7 0 0 0-6.67 4.67A7 7 0 0 0 11.08 21H5m2-9h2v2H7v-2Zm0-4h2v2H7V8Zm4 4h2v2h-2v-2Zm0-4h2v2h-2V8Zm6 8.5 2.47 1.42-.75 1.3L16 19v-3.5h1Z',
+  'mdi:tune': 'M3 17v2h6v-2H3M3 5v2h10V5H3m10 16v-2h8v-2h-8v-2h-2v6h2M7 9v2H3v2h4v2h2V9H7m14 4v-2H11v2h10m-6-4h2V7h4V5h-4V3h-2v6Z',
+  'mdi:close': 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z',
+};
+const ICON_CSS = `
   :host {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: var(--mdc-icon-size, 24px);
     height: var(--mdc-icon-size, 24px);
-    border-radius: 4px;
-    background: currentColor;
+    color: currentColor;
   }
-`);
+  svg { width: 100%; height: 100%; fill: currentColor; }
+`;
+if (!customElements.get('ha-icon')) {
+  customElements.define('ha-icon', class extends HTMLElement {
+    static get observedAttributes() { return ['icon']; }
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' });
+    }
+    connectedCallback() { this.paint(); }
+    attributeChangedCallback() { this.paint(); }
+    paint() {
+      if (!this.shadowRoot) return;
+      const path = GLYPHS[this.getAttribute('icon') || '']
+        || 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z';
+      this.shadowRoot.innerHTML = `<style>${ICON_CSS}</style><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+    }
+  });
+}
 defineStub('ha-entity-picker', ':host { display: block; }');
 window.customCards = [];
 

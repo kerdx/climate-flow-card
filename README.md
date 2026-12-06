@@ -41,7 +41,7 @@ The card is loaded by the integration itself, so it only exists once the integra
 
 ## Card layouts and controls
 
-- **`pill`** is horizontal on wide cards and separates identity from controls on narrow cards; **`compact`** uses two rows and allows horizontal touch scrolling when its controls need more room; **`circular`** scales its SVG dial and wraps the controls on narrow cards.
+- **`pill`** keeps the name and status on the left, the current temperature and the calendar on the right, and a segmented control row underneath; the three parts move onto one line only when the card is wide enough for them. **`compact`** stacks its slider on a phone and pairs it with the mode selector once there is room. **`circular`** scales its SVG dial, groups the steps and the mode into one segmented row, and wraps onto a second line when the card narrows.
 - Layout breakpoints follow each card's available width rather than the screen viewport, so a card in a narrow dashboard column responds correctly even on a desktop display.
 - The target can be adjusted with the +/- buttons, keyboard arrows, or by dragging the temperature control. Continuous slider, drag, and held-arrow changes are batched; failed requests are retried before the optimistic value rolls back. A single +/- press is applied immediately.
 - In `heat_cool` mode, the circular dial has separate low/high handles. Drag the nearer handle to adjust that bound while preserving at least one temperature step between them.

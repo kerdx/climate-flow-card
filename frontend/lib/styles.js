@@ -29,20 +29,21 @@ export const BUTTON_FEEDBACK_CSS = `
   @media (prefers-reduced-motion:reduce){button,.days .day,.range-toggle .day{transition:none!important}}
 `;
 
-// A bright fire badge distinguishes an actual heating call from an enabled
-// thermostat: an amber disc with a white flame that keeps pulsing a warm glow
-// while heat is being requested. The card-wide motion toggle and reduced-motion
-// preference both stop the pulse but keep the badge, so the state stays visible.
+// A fire badge distinguishes an actual heating call from an enabled
+// thermostat: a small amber disc with a white flame, tucked into the top corner
+// of the icon tile. It sits above the glyph rather than across it, so the two
+// stay readable at phone widths; the glow pulses while heat is requested, and
+// the card-wide motion toggle and reduced-motion preference both stop it.
 export const HEATING_INDICATOR_CSS = `
-  .icon{position:relative;overflow:visible;--cf-heating-glow:rgba(242,106,10,.65)}
-  .activity-indicator{display:none;position:absolute;right:-5px;bottom:-5px;z-index:2;width:22px;height:22px;place-items:center;box-sizing:border-box;border:2px solid var(--cf-card-surface,var(--climate-flow-pill-background,var(--ha-card-background,var(--card-background-color))));border-radius:50%;background:radial-gradient(circle at 50% 28%,#ffc46e,#ff8f26 58%,#f26a0a);color:#fff}
-  .activity-indicator ha-icon{--mdc-icon-size:15px;display:block;filter:drop-shadow(0 1px 1px rgba(120,45,0,.6))}
-  .icon[data-heating="true"] .activity-indicator{display:grid;box-shadow:0 0 0 2px color-mix(in srgb,#ff8f26 45%,transparent),0 0 12px var(--cf-heating-glow);animation:cf-heating-pulse 1.6s ease-in-out infinite}
-  .icon[data-heating="true"]{box-shadow:0 0 0 3px color-mix(in srgb,#ff8f26 38%,transparent),0 0 16px -2px var(--cf-heating-glow)}
-  @keyframes cf-heating-pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 2px color-mix(in srgb,#ff8f26 45%,transparent),0 0 12px var(--cf-heating-glow)}50%{transform:scale(1.18);box-shadow:0 0 0 4px color-mix(in srgb,#ff8f26 26%,transparent),0 0 20px 2px var(--cf-heating-glow)}}
-  @container climate-flow-card (max-width:320px){.activity-indicator{width:20px;height:20px;right:-4px;bottom:-4px}.activity-indicator ha-icon{--mdc-icon-size:13px}}
-  @container climate-flow-card (min-width:421px){.activity-indicator{width:25px;height:25px;right:-6px;bottom:-6px}.activity-indicator ha-icon{--mdc-icon-size:17px}}
-  @container climate-flow-card (max-width:260px){.activity-indicator{width:17px;height:17px;right:-2px;bottom:-2px}.activity-indicator ha-icon{--mdc-icon-size:11px}}
+  .icon{position:relative;overflow:visible;--cf-heating-glow:rgba(242,106,10,.5)}
+  .activity-indicator{display:none;position:absolute;right:-4px;top:-4px;z-index:2;width:18px;height:18px;place-items:center;box-sizing:border-box;border:2px solid var(--cf-card-surface,var(--climate-flow-pill-background,var(--ha-card-background,var(--card-background-color))));border-radius:50%;background:radial-gradient(circle at 50% 28%,#ffc46e,#ff8f26 58%,#f26a0a);color:#fff;box-shadow:0 2px 6px rgba(120,45,0,.4)}
+  .activity-indicator ha-icon{--mdc-icon-size:11px;display:block;filter:drop-shadow(0 1px 1px rgba(120,45,0,.55))}
+  .icon[data-heating="true"] .activity-indicator{display:grid;animation:cf-heating-pulse 1.6s ease-in-out infinite}
+  .icon[data-heating="true"]{box-shadow:0 0 0 2px color-mix(in srgb,#ff8f26 26%,transparent),0 6px 16px -10px color-mix(in srgb,var(--cf-accent) 85%,transparent)}
+  @keyframes cf-heating-pulse{0%,100%{transform:scale(1);box-shadow:0 2px 6px rgba(120,45,0,.4)}50%{transform:scale(1.14);box-shadow:0 2px 10px color-mix(in srgb,#f26a0a 55%,transparent)}}
+  @container climate-flow-card (max-width:320px){.activity-indicator{width:16px;height:16px;right:-3px;top:-3px}.activity-indicator ha-icon{--mdc-icon-size:10px}}
+  @container climate-flow-card (min-width:421px){.activity-indicator{width:20px;height:20px;right:-5px;top:-5px}.activity-indicator ha-icon{--mdc-icon-size:12px}}
+  @container climate-flow-card (max-width:260px){.activity-indicator{width:15px;height:15px;right:-2px;top:-2px}.activity-indicator ha-icon{--mdc-icon-size:9px}}
   @media(prefers-reduced-motion:reduce){.activity-indicator{animation:none!important}}
 `;
 

@@ -34,20 +34,22 @@ test('temperature inputs and +/- controls use polished theme-aware styling', () 
   assert.match(source, /\.field \.temperature-value input\{[^}]*font-variant-numeric:tabular-nums/s);
   assert.match(source, /\.temperature-step\{[^}]*font-weight:700/s);
   assert.match(source, /adjustTemperatureInput\(input, -1, true/);
-  assert.match(source, /\.body button\[data-delta\]\{[^}]*font-weight:700/s);
-  assert.match(source, /\.row button\[data-delta\]\{[^}]*font-weight:700/s);
+  assert.match(source, /\.body button\[data-delta\]\{[^}]*width:38px;height:38px[^}]*background:color-mix\(in srgb,var\(--cf-accent\) 9%,transparent\)[^}]*font-weight:600/s);
+  assert.match(source, /\.row button\[data-delta\]\{[^}]*width:38px;height:38px[^}]*background:color-mix\(in srgb,var\(--cf-accent\) 9%,transparent\)[^}]*font-weight:600/s);
   assert.match(source, /unit\.setAttribute\('aria-hidden', 'true'\)/);
 });
 
 test('the pill-card target keeps its original unboxed setpoint appearance', () => {
   const source = readCardSource();
-  assert.match(source, /\.controls\{[^}]*gap:0;[^}]*background:var\(--secondary-background-color\);border-radius:999px;padding:2px;/);
-  assert.match(source, /\.controls button\{[^}]*background:transparent;border:0;border-radius:999px;min-height:40px;display:inline-flex;align-items:center;justify-content:center;padding:8px 9px/);
-  assert.match(source, /\.controls \.setpoint\{font-weight:700;min-width:54px;text-align:center;background:transparent;font-size:16px;padding:8px 3px;font-variant-numeric:tabular-nums;letter-spacing:-\.02em\}/);
-  assert.match(source, /@container climate-flow-card \(min-width:481px\)[^]*?\.controls \.setpoint\{min-width:58px;font-size:15px;padding:7px 2px\}/);
-  assert.doesNotMatch(source, /\.controls button\[data-delta\]\{[^}]*border:/);
-  assert.match(source, /\.controls button\[data-delta\]:not\(:disabled\):hover\{background:var\(--divider-color\);color:var\(--primary-text-color\);box-shadow:none\}/);
-  assert.match(source, /\.controls button\[data-delta\]\.step-feedback:not\(:disabled\),\.controls button\[data-delta\]:not\(:disabled\):active\{background:var\(--divider-color\);color:var\(--primary-text-color\);box-shadow:none;transform:scale\(\.96\)\}/);
+  assert.match(source, /\.controls\{[^}]*display:flex;align-items:center;gap:2px[^}]*background:color-mix\(in srgb,var\(--secondary-background-color\) 62%,transparent\)[^}]*border-radius:15px;padding:3px/);
+  assert.match(source, /\.controls button\{[^}]*background:transparent;border:0;border-radius:11px;min-height:38px;display:inline-flex;align-items:center;justify-content:center;padding:8px 11px/);
+  assert.match(source, /\.controls \.setpoint\{font-weight:700;min-width:62px;text-align:center;background:transparent;font-size:17px;padding:8px 4px;font-variant-numeric:tabular-nums;letter-spacing:-\.03em\}/);
+  assert.match(source, /@container climate-flow-card \(min-width:640px\)[^]*?\.controls \.setpoint\{min-width:66px;font-size:18px;padding:8px 4px\}/);
+  // The setpoint is the hero of the row, not a third button: bare number, no chrome.
+  assert.doesNotMatch(source, /\.controls \.setpoint\{[^}]*border:/);
+  assert.doesNotMatch(source, /\.controls \.setpoint\{[^}]*box-shadow:/);
+  assert.match(source, /\.controls button\[data-delta\]:not\(:disabled\):hover\{background:color-mix\(in srgb,var\(--cf-accent\) 16%,transparent\)/);
+  assert.match(source, /\.controls button\[data-delta\]\.step-feedback:not\(:disabled\)\{background:color-mix\(in srgb,var\(--cf-accent\) 18%,transparent\)[^}]*transform:scale\(\.96\)\}/);
   assert.match(source, /\.status\[data-climate-state="active"\]\[data-show-state-indicator="true"\]::before/);
   assert.match(source, /\.status\[data-climate-state="unavailable"\]\{color:var\(--error-color\)\}/);
 });
@@ -65,16 +67,18 @@ test('card layouts are mobile-first and scale from their own container width', (
     assert.match(css, /@container climate-flow-card \(min-width:\d+px\)/, `${layout} enhances the mobile base when there is room`);
     assert.doesNotMatch(css, /@media\s*\(max-width:\s*420px\)/, `${layout} does not rely on viewport-first overrides`);
   }
-  assert.match(layouts[0][1], /\.icon\{width:38px;height:38px;flex:0 0 38px/);
+  assert.match(layouts[0][1], /\.icon\{width:42px;height:42px;flex:0 0 42px;border-radius:14px/);
   assert.match(layouts[0][1], /\.pill\{display:grid;grid-template-columns:minmax\(0,1fr\) auto auto;grid-template-areas:"identity current schedule" "controls controls controls"/);
-  assert.match(layouts[0][1], /@container climate-flow-card \(min-width:481px\)\{[^]*?\.pill\{display:flex/);
-  assert.match(layouts[0][1], /\.controls\{[^}]*scrollbar-color:color-mix\(in srgb,var\(--secondary-text-color\) 42%,transparent\) transparent/);
-  assert.match(layouts[1][1], /\.target\{font-size:27px/);
-  assert.match(layouts[1][1], /\.target\{font-size:27px[^}]*flex:0 0 auto/);
-  assert.match(layouts[1][1], /\.body\{overflow-x:auto;overflow-y:hidden;[^}]*-webkit-overflow-scrolling:touch;overscroll-behavior-inline:contain\}/);
-  assert.match(layouts[1][1], /\.body\{[^}]*scrollbar-color:color-mix\(in srgb,var\(--secondary-text-color\) 42%,transparent\) transparent/);
-  assert.match(layouts[2][1], /\.dial\{width:min\(100%,196px\)/);
-  assert.match(layouts[2][1], /\.row\{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;min-width:0;white-space:normal;overflow:visible\}/);
+  assert.match(layouts[0][1], /@container climate-flow-card \(min-width:640px\)\{[^]*?\.pill\{display:flex/);
+  assert.match(layouts[0][1], /\.controls\{[^}]*scrollbar-width:none/);
+  assert.match(layouts[1][1], /\.target\{font-size:34px/);
+  assert.match(layouts[1][1], /\.target\{font-size:34px[^}]*flex:0 0 auto/);
+  assert.match(layouts[1][1], /\.body\{overflow-x:auto;overflow-y:hidden;padding-bottom:2px;scrollbar-width:none;[^}]*-webkit-overflow-scrolling:touch;overscroll-behavior-inline:contain\}/);
+  // A phone keeps the slider on a row of its own instead of a stub between the
+  // steps and the mode select.
+  assert.match(layouts[1][1], /@container climate-flow-card \(max-width:420px\)\{\.body\{flex-wrap:wrap/);
+  assert.match(layouts[2][1], /\.dial\{width:min\(100%,200px\)/);
+  assert.match(layouts[2][1], /\.row\{justify-self:center;display:flex;align-items:center;justify-content:center;gap:2px;flex-wrap:wrap;min-width:0;max-width:100%/);
 });
 
 test('card service wrapper consumes rejections and exposes them for accessible reporting', async () => {
@@ -501,8 +505,8 @@ test('calendar button accent CSS exists per layout (static presence check, no re
   assert.ok(pillStart !== -1 && compactStart !== -1 && pillStart < compactStart);
   const pillSection = source.slice(pillStart, compactStart);
   const compactSection = source.slice(compactStart);
-  assert.match(pillSection, /\.schedule\[data-active="true"\][^{]*\{[^}]*var\(--climate-flow-accent-color,var\(--primary-color\)\)/);
-  assert.match(compactSection, /\.head \.schedule\[data-active="true"\][^{]*\{[^}]*var\(--climate-flow-accent-color,var\(--primary-color\)\)/);
+  assert.match(pillSection, /\.schedule\[data-active="true"\]\{background:color-mix\(in srgb,var\(--cf-accent\) 22%,transparent\)/);
+  assert.match(compactSection, /\.head \.schedule\[data-active="true"\]\{background:color-mix\(in srgb,var\(--cf-accent\) 22%,transparent\)/);
   assert.match(pillSection, /schedule\.dataset\.active = scheduleActive/);
   assert.match(compactSection, /schedule\.dataset\.active = scheduleActive/);
 });

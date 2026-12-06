@@ -27,6 +27,13 @@
 - Return the focus to the calendar button when the schedule editor closes: after an Escape the focus used to land on the body, and the next Tab restarted from the top of the dashboard.
 - Gate the card tests on coverage (93% lines, 82% branches, 85% functions), leaving out the translation tables, which are data with their own structural test.
 - Extend the browser checks to the off, heat_cool and unavailable states, to 320 and 260 px, to reduced motion, and to the schedule editor, the device settings panel and the config editor: every one of them is audited where it is reachable.
+- Restyle the three layouts as one design language: 22–24 px card corners with a two-layer shadow and a hairline accent line, the entity icon in a tinted squircle instead of a full circle, the accent used as an 8–22 % tint with a contrast-checked text colour rather than as a solid block of white text, and the step buttons as tinted 38 px tiles.
+- Give the pill layout a status line that stays whole: the next program change moves to its own line, the state keeps its dot, and under 380 px the relative age steps aside instead of truncating the state to "Hea…".
+- Turn the pill controls into one segmented group: a dark surface, a soft divider before the HVAC selector, and a mode select that shrinks instead of clipping its label when the target is a range.
+- Keep the compact layout readable on a phone: the title keeps its own line above the chips, the slider takes a row of its own instead of a stub between the step buttons and the mode select, and the mode select follows it.
+- Rebuild the circular layout around the dial: a 12 px rounded track, an accent arc with a soft glow, a thumb with a drop shadow, a 34–40 px hero number with a smaller unit, and a segmented controls row.
+- Move the heating badge to the corner of the icon tile and shrink it, so the flame sits above the glyph instead of across it; the glow still pulses while heat is requested and still respects the motion toggle.
+- Refresh the README screenshots to the new styling, and draw the real Material glyphs in the browser-test fixture so a screenshot shows the icon a user sees.
 
 ## v1.9.3
 

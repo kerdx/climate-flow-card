@@ -204,18 +204,20 @@ test.describe('reduced motion', () => {
 test.describe('readable text on the accent', () => {
   test.use({ viewport: { width: 900, height: 900 } });
 
-  test('the active pill picks its ink from the accent, not from the theme', async ({ page }) => {
-    // The heat accent is pastel: white on it is 2.1:1, dark text is 9:1. The
-    // card must choose the second one, and the theme's --text-primary-color
-    // (white in the light theme) must not win.
+  test('the active icon picks its ink from the accent, not from the theme', async ({ page }) => {
+    // The heat accent is pastel: white on it is 2.1:1, dark ink is 9:1. The
+    // icon tile is the one solid accent surface, so it must choose the second
+    // one, and the theme's --text-primary-color (white in the light theme) must
+    // not win.
     await mount(page, { layout: 'pill' });
-    const chip = await page.evaluate(() => {
-      const current = document.querySelector('climate-flow-card').shadowRoot.querySelector('.current');
-      const style = getComputedStyle(current);
-      return { color: style.color, background: style.backgroundColor };
+    const icon = await page.evaluate(() => {
+      const node = document.querySelector('climate-flow-card').shadowRoot.querySelector('.icon');
+      const style = getComputedStyle(node);
+      return { color: style.color, background: style.backgroundImage, active: node.dataset.active };
     });
-    // The chip keeps the solid heat accent and flips its label to the dark ink.
-    expect(chip.background).toBe('rgb(245, 159, 66)');
-    expect(chip.color).toBe('rgb(17, 17, 17)');
+    expect(icon.active).toBe('true');
+    // The tile keeps the solid heat accent and flips its glyph to the dark ink.
+    expect(icon.background).toContain('linear-gradient');
+    expect(icon.color).toBe('rgb(17, 17, 17)');
   });
 });
